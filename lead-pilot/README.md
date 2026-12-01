@@ -1,105 +1,91 @@
-# LEAD Company pilot
+# LEAD Company
 
-Isolated OpenMausBot setup for Aram (manager), Roj (research) and Dara (outreach).
-Uses the upstream team importer, departments, room, models and MCP support without
-changing the core application. This is a test workspace, not a replacement for the
-running LEAD Employees system.
+Aram (manager), Roj (research) and Dara (outreach) use GPT-6 Luna through the existing
+Codex login. The live connection shares the existing LEAD Employees PostgreSQL
+business database, queue, personalized-copy review and email/Telegram sender.
 
-## Start
+**One backend owns daily automation.** OpenMausBot provides employee conversations,
+delegation and scoped tools into that same backend. It does not run a second
+research scheduler or independent sender. Existing history, recipient deduplication,
+opt-outs, send intents, uncertain outcomes and manual takeovers remain authoritative.
 
-Requires Node 24+ and the installed, signed-in Codex CLI with GPT-6 Luna access.
-From this checkout:
+Daily limits remain **100 research evaluations and five new contacts across email
+and Telegram combined**, in Baghdad time. These are caps, not guaranteed outcomes.
+RamsPharma remains under its existing uncertain-send/takeover hold and must not be
+contacted again. Models cannot reset usage or clear these protections.
+
+## Run
+
+Requires Node 24+, dependencies installed and the signed-in Codex CLI with Luna.
 
 ```sh
-OMB_SKIP_HOOKS=1 ELECTRON_SKIP_BINARY_DOWNLOAD=1 npx --yes pnpm@10.33.0 install --frozen-lockfile --filter openmausbot...
-node --test lead-pilot/pilot.node-test.mjs
 node lead-pilot/start.mjs
 ```
 
-Open <http://127.0.0.1:18880>. The server uses 18879, its webhook receiver 18881.
-All listen locally. An occupied port stops startup rather than stopping its owner.
-The private state folder is `~/Library/Application Support/LEAD Company Pilot`.
-The setup keeps an existing configuration instead of overwriting it. To apply the
-team from another terminal:
+Open <http://127.0.0.1:18880>. Backend 18879 and webhook 18881 listen locally.
+An occupied port stops startup instead of stopping another application. Private
+state remains in `~/Library/Application Support/LEAD Company Pilot`; no credentials
+or business records are stored in this repository. Stopping this UI does not stop
+the separately managed LEAD Employees daily worker.
+
+## Connect the committed backend
+
+Stop only the idle OpenMausBot app before configuring it. The helper checks the
+backend is committed/clean, Luna is enabled and shared caps are exactly 100/5.
+It saves a private configuration backup, then configures three stdio MCP servers.
 
 ```sh
-node lead-pilot/setup.mjs --apply
-node server/openmausbot.ts team apply lead-pilot/team.yaml --check --url http://127.0.0.1:18879
-node server/openmausbot.ts status --url http://127.0.0.1:18879
+node lead-pilot/connect-live.mjs --backend /absolute/path/to/lead-virtual-employees
+node lead-pilot/start.mjs
+# From another terminal after startup:
+node lead-pilot/connect-live.mjs --apply
 ```
 
-Aram, Roj and Dara default to GPT-6 Luna at low effort through the existing Codex
-login. A chat-only model override does not change an employee's default; team apply
-sets the default for future jobs too. The Ollama connection on port 11439 remains
-available for a deliberate switch back, but these profiles do not load local models.
-Before switching back, restore engine-compatible tool selection and memory guards;
-one thread per bot is not a global memory scheduler. This pilot does not inherit
-Hermes' production queue or memory safeguards.
+The live importer reuses the same three employee IDs, departments and review room.
+It retains Ask approval, disables browser/computer access, unrelated connected apps,
+background helpers, memory upkeep, keep-warm calls and notifications. Do not give
+Full access as a substitute for the guarded backend. Native Codex tools still obey
+their own sandbox/approval policy; MCP selection is not a filesystem sandbox.
 
-## Pilot boundaries
+| Employee | Real backend tools |
+|---|---|
+| Roj | Read businesses, dossiers, conversations and jobs; queue a public company URL through existing deduplication |
+| Dara | Read evidence/history; prepare independently reviewed outreach; dispatch at most one eligible prepared message |
+| Aram | Audit evidence/history, job outcomes, model usage and management reports; delegate sequential bounded work |
 
-`lead_pilot` is a stdio MCP server with five tools: list synthetic businesses, read
-one business, read fixture metrics, save a draft locally and read it back for review. Its reserved `.example`
-contacts cannot be used as real prospects. There are no network clients, real
-contacts, SMTP/Telegram credentials, sending functions or live database connections
-in this bridge. Draft updates replace the same fixture's draft atomically.
-The model sees evidence without the expected classification. The cases include a
-distributor, a news report and an employer whose only contact is a recruitment inbox.
-Roj can read; Dara can read business evidence and save; Aram can audit the saved text
-and coordinate, with no MCP draft-write permission.
+No bridge tool accepts arbitrary recipients or message bodies, exposes keys/raw
+Telegram archives, changes caps, creates schedules or overrides a hold. Email and
+Telegram reuse existing Keychain credentials. No Gmail, WhatsApp or LinkedIn
+connection is implied. The backend continues reply processing and Aram's existing
+one daily idle-opportunity audit/improvement cycle.
 
-All profiles start at Ask approval, browser and computer access off. The role tool
-allowlists exclude scheduling, account connection and real outreach. Codex's native
-tools still follow its own approval/sandbox rules; an MCP allowlist is not a file
-system security boundary. Do not give Full access as a substitute for a guarded bridge.
-The apply step also disconnects Composio for these profiles and disables background
-helpers, memory upkeep, keep-warm calls and notifications. It checks the pilot's
-server name before changing a profile.
+Public research and reply decisions run through structured, tool-disabled Luna
+calls in the backend. Aram's manager/coaching calls also use Luna. Raw Telegram
+vacancy screening stays on its pinned local model. Subscription outages defer
+model jobs; they do not retry uncertain messages or silently use a paid provider.
+The local model configuration remains available for a deliberate switch back.
 
-There is no login service, cloud subscription, Composio connection, launch agent or
-automatic routine installed. Keep the pilot manual until its model and integration
-checks pass. The existing employees continue independently with their existing caps
-of 100 research evaluations and five combined new contacts daily. RamsPharma remains
-protected in that system; this pilot cannot read or change its sending history.
-
-## Next acceptance gate
-
-Before replacing any current worker, prove sequential delegation with actual model
-outputs, role-specific tool use and single-language draft quality. Then connect a
-scoped bridge to the existing backend with its durable caps, send intents, uncertain
-outcome holds and opt-outs. That production integration is a separate release; this
-fixture bridge does not establish production readiness or social-account access.
-
-## Bounded model evaluations
+## Verification and isolated fixtures
 
 ```sh
-node lead-pilot/evaluate.mjs
-node lead-pilot/evaluate.mjs delegation-audit
-node lead-pilot/evaluate.mjs coaching
+node --test lead-pilot/*.node-test.mjs
+node_modules/.bin/oxlint --deny-warnings lead-pilot/*.mjs
+node_modules/.bin/tsc -p tsconfig.server.json --noEmit
 ```
 
-Each invocation starts a separate disposable workspace on free loopback ports, using
-synthetic evidence and the existing Codex login. It does not send work into the
-user's open pilot or the production employees. Every scenario has a four-minute
-limit. Only exact calls to the five fixture tools are allowed once by the evaluator;
-any other approval/question stops the test. The normal profiles remain on Ask.
-The evaluator stops only its own processes and keeps transcripts, native receipts,
-per-employee token usage and reports under the private pilot's `evaluations/` folder.
-Successful execution is not automatic copy/language approval: inspect the output.
-See [Luna evaluation](luna-evaluation.md) for the observed results and limitations.
+The disposable live-profile test applies and reapplies the configuration using
+native team/API paths, with no real database or messaging endpoint. Backend
+integration tests use an explicitly separate PostgreSQL test database to verify
+shared caps, research deduplication, uncertain-send protection and provider outages.
 
-## Verified on 1 December 2026
+`setup.mjs --apply` and `team.yaml` are **synthetic pilot tools only**; they refuse a
+live `LEAD Company` workspace. `evaluate.mjs` starts a separate disposable app with
+reserved `.example` contacts and fixture-only tools. These model tests never mutate
+the owner's live app. See [Luna evaluation](luna-evaluation.md) for their results and
+limits. The fixture bridge remains disabled in the live workspace.
 
-- Upstream baseline: `9d085ed63d3af3e51db55dd83bd40d507c726b2b`, OpenMausBot 0.1.191.
-- Two pilot tests pass, including MCP discovery, fixture lookup, draft persistence,
-  refusal of sending, invalid business IDs and ineligible news publishers.
-- 293 upstream configuration/team-import tests pass. App, server and phone-protocol
-  type checks pass. Vite production build passes with existing dependency/CSS/chunk warnings.
-- Native team apply creates the three profiles and room; repeating with `--check`
-  reports no changes. Server doctor reports nine checks with no problems.
-- Aram's GPT-6.1 Sol smoke job used both pilot read tools and correctly classified
-  the wholesale/news fixtures, reporting zero contacts and no live connection.
-  Its two read-only tool calls were allowed once; the default Ask policy was kept.
-- Roj and Dara's installed models were discovered as available. Their actual local
-  tool/reply quality and sequential delegation have not yet been tested in this
-  platform. No scheduled work, external contacts or production integration ran.
+Live backend release: `1501bab8b855dd6b87f0b6f03dcbd3a2cdf15782`.
+Its 726 isolated checks, Ruff and five native no-send Luna cases passed on
+2 December 2026. SMTP/IMAP and the existing Telegram account authenticated without
+sending a message. This verifies connection and guard behavior; it does not promise
+100 qualified businesses, five sends or delivery every day.
