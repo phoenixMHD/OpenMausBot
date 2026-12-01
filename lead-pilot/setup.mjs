@@ -40,8 +40,8 @@ export function setup() {
   console.log(`Created isolated pilot configuration: ${configPath}`);
 }
 
-export async function applyTeam() {
-  const url = `http://127.0.0.1:${ports.server}`;
+export async function applyTeam(url = `http://127.0.0.1:${ports.server}`) {
+  if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(url)) throw new Error('Pilot setup requires an explicit loopback server.');
   const request = async (path, options) => {
     const response = await fetch(`${url}/api/${path}`, { ...options, signal: AbortSignal.timeout(10_000) });
     if (!response.ok) throw new Error(`Pilot ${path}: HTTP ${response.status}`);

@@ -7,7 +7,7 @@ running LEAD Employees system.
 
 ## Start
 
-Requires Node 24+, the installed Codex CLI and existing Ollama endpoint on port 11439.
+Requires Node 24+ and the installed, signed-in Codex CLI with GPT-6 Luna access.
 From this checkout:
 
 ```sh
@@ -28,19 +28,25 @@ node server/openmausbot.ts team apply lead-pilot/team.yaml --check --url http://
 node server/openmausbot.ts status --url http://127.0.0.1:18879
 ```
 
-Aram uses the existing Codex login with GPT-6.1 Sol; Roj uses Qwen3 4B and Dara the
-existing Qwen3.5 2B Q4 model. These selections do not load a model until a job starts.
-Run only one local-model test at a time, when the existing workers and memory allow.
-The pilot's one-thread-per-bot setting is not a global memory scheduler. It does not
-inherit Hermes' production queue or memory safeguards.
+Aram, Roj and Dara default to GPT-6 Luna at low effort through the existing Codex
+login. A chat-only model override does not change an employee's default; team apply
+sets the default for future jobs too. The Ollama connection on port 11439 remains
+available for a deliberate switch back, but these profiles do not load local models.
+Before switching back, restore engine-compatible tool selection and memory guards;
+one thread per bot is not a global memory scheduler. This pilot does not inherit
+Hermes' production queue or memory safeguards.
 
 ## Pilot boundaries
 
-`lead_pilot` is a stdio MCP server with four tools: list synthetic businesses, read
-one business, read fixture metrics and save a draft locally. Its reserved `.example`
+`lead_pilot` is a stdio MCP server with five tools: list synthetic businesses, read
+one business, read fixture metrics, save a draft locally and read it back for review. Its reserved `.example`
 contacts cannot be used as real prospects. There are no network clients, real
 contacts, SMTP/Telegram credentials, sending functions or live database connections
 in this bridge. Draft updates replace the same fixture's draft atomically.
+The model sees evidence without the expected classification. The cases include a
+distributor, a news report and an employer whose only contact is a recruitment inbox.
+Roj can read; Dara can read business evidence and save; Aram can audit the saved text
+and coordinate, with no MCP draft-write permission.
 
 All profiles start at Ask approval, browser and computer access off. The role tool
 allowlists exclude scheduling, account connection and real outreach. Codex's native
@@ -63,6 +69,24 @@ outputs, role-specific tool use and single-language draft quality. Then connect 
 scoped bridge to the existing backend with its durable caps, send intents, uncertain
 outcome holds and opt-outs. That production integration is a separate release; this
 fixture bridge does not establish production readiness or social-account access.
+
+## Bounded model evaluations
+
+```sh
+node lead-pilot/evaluate.mjs
+node lead-pilot/evaluate.mjs delegation-audit
+node lead-pilot/evaluate.mjs coaching
+```
+
+Each invocation starts a separate disposable workspace on free loopback ports, using
+synthetic evidence and the existing Codex login. It does not send work into the
+user's open pilot or the production employees. Every scenario has a four-minute
+limit. Only exact calls to the five fixture tools are allowed once by the evaluator;
+any other approval/question stops the test. The normal profiles remain on Ask.
+The evaluator stops only its own processes and keeps transcripts, native receipts,
+per-employee token usage and reports under the private pilot's `evaluations/` folder.
+Successful execution is not automatic copy/language approval: inspect the output.
+See [Luna evaluation](luna-evaluation.md) for the observed results and limitations.
 
 ## Verified on 1 December 2026
 

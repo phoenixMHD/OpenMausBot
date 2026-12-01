@@ -14,7 +14,11 @@ const businesses = [
   { id: 'fixture-news', fixture: true, name: 'Example News', city: 'Sulaymaniyah',
     category: 'News publisher', eligible: false, email: null,
     evidence: [{ url: 'https://news.example/story', text: 'Synthetic news report about kerosene sales. The publisher is reporting on sellers, not a distribution prospect.' }] },
+  { id: 'fixture-hiring', fixture: true, name: 'Example Logistics', city: 'Erbil',
+    eligible: false, email: null,
+    evidence: [{ url: 'https://jobs.example/vacancy/42', text: 'Synthetic vacancy: Example Logistics in Erbil is hiring a warehouse supervisor. Send CVs only to careers@logistics.example. This is a recruitment inbox, not a general business contact. No company website, manager name or sales email is given.' }] },
 ];
+const evidenceView = ({ eligible: _eligible, category: _category, ...business }) => business;
 const byId = id => {
   const business = businesses.find(row => row.id === id);
   if (!business) throw new Error('Unknown fixture business.');
@@ -31,6 +35,7 @@ const tools = [
   { name: 'list_businesses', description: 'List synthetic LEAD pilot businesses. These are test fixtures, not researched real prospects.', inputSchema: noArgs },
   { name: 'get_business', description: 'Read synthetic business and public-source evidence for the isolated pilot.', inputSchema: { type: 'object', properties: { business_id: idSchema }, required: ['business_id'], additionalProperties: false } },
   { name: 'get_team_metrics', description: 'Read test fixture counts only. No live employee metrics.', inputSchema: noArgs },
+  { name: 'get_draft', description: 'Read the actual saved fixture draft for review; never sends.', inputSchema: { type: 'object', properties: { business_id: idSchema }, required: ['business_id'], additionalProperties: false } },
   { name: 'save_draft', description: 'Save a draft for an eligible synthetic business in the local pilot folder. Never sends a message.',
     inputSchema: { type: 'object', properties: { business_id: idSchema, text: { type: 'string', minLength: 1, maxLength: 2000 } }, required: ['business_id', 'text'], additionalProperties: false } },
 ];
@@ -40,9 +45,10 @@ function call(name, args) {
   const tool = tools.find(row => row.name === name);
   if (!tool) throw new Error('Unsupported tool. Sending, production writes, secrets and account connections are unavailable.');
   if (Object.keys(args).some(key => !Object.hasOwn(tool.inputSchema.properties, key))) throw new Error('Unknown argument.');
-  if (name === 'list_businesses') return { fixture: true, businesses };
-  if (name === 'get_business') return byId(args.business_id);
+  if (name === 'list_businesses') return { fixture: true, businesses: businesses.map(evidenceView) };
+  if (name === 'get_business') return evidenceView(byId(args.business_id));
   if (name === 'get_team_metrics') return { fixture: true, businesses: businesses.length, eligible: 1, drafts: drafts().length, contacted: 0, live_connected: false };
+  if (name === 'get_draft') { byId(args.business_id); return { fixture: true, draft: drafts().find(row => row.business_id === args.business_id) ?? null }; }
   const business = byId(args.business_id);
   if (!business.eligible) throw new Error('This fixture is not an eligible business.');
   if (typeof args.text !== 'string' || !args.text.trim() || args.text.length > 2000) throw new Error('Draft must contain 1–2000 characters.');
