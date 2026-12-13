@@ -1,0 +1,409 @@
+"""Bounded, private JibalZone evidence collection; never publishes or sets sale prices."""
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import re
+import tempfile
+import time
+import urllib.request
+from datetime import datetime, timezone
+from decimal import Decimal
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.robotparser import RobotFileParser
+
+AGENT = "SmartTechnologyProductResearch/1.0"
+
+
+def checked_url(url):
+    parts = urlsplit(url)
+    if (
+        parts.scheme != "https"
+        or parts.hostname != "www.jibalzone.com"
+        or parts.port not in (None, 443)
+        or parts.username
+        or parts.password
+    ):
+        raise ValueError("Only the approved public JibalZone HTTPS source is supported")
+    return urldefrag(url)[0]
+
+
+class PublicRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, message, headers, newurl):
+        return super().redirect_request(
+            request, fp, code, message, headers, checked_url(newurl)
+        )
+
+
+def read_url(url):
+    checked_url(url)
+    time.sleep(0.75)
+    request = urllib.request.Request(url, headers={"User-Agent": AGENT})
+    with urllib.request.build_opener(PublicRedirect()).open(
+        request, timeout=25
+    ) as response:
+        data = response.read(20 * 1024 * 1024 + 1)
+        if len(data) > 20 * 1024 * 1024:
+            raise ValueError("Source response exceeds 20 MiB")
+        return data, response.headers.get_content_type()
+
+
+def compact(text):
+    return " ".join(text.split())
+
+
+class ProductHTML(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.meta, self.links, self.stack = {}, [], []
+        self.title, self.sku, self.display_prices, self.specifications = "", "", [], []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "meta":
+            self.meta.setdefault(
+                attrs.get("property", attrs.get("itemprop", "")),
+                attrs.get("content", ""),
+            )
+        if tag == "a" and attrs.get("href"):
+            self.links.append(attrs["href"])
+        if tag not in {
+            "meta",
+            "img",
+            "input",
+            "link",
+            "br",
+            "hr",
+            "source",
+            "area",
+            "base",
+            "embed",
+            "param",
+            "wbr",
+        }:
+            if len(self.stack) >= 128:
+                raise ValueError("Product HTML is nested too deeply")
+            self.stack.append({"tag": tag, "attrs": attrs, "text": [], "cells": []})
+
+    def handle_data(self, text):
+        if any(node["tag"] in {"script", "style"} for node in self.stack):
+            return
+        for node in self.stack:
+            node["text"].append(text)
+
+    def handle_endtag(self, tag):
+        index = next(
+            (
+                i
+                for i in range(len(self.stack) - 1, -1, -1)
+                if self.stack[i]["tag"] == tag
+            ),
+            None,
+        )
+        if index is None:
+            return
+        node = self.stack[index]
+        self.stack = self.stack[:index]
+        text, attrs = compact("".join(node["text"])), node["attrs"]
+        classes = attrs.get("class", "").split()
+        if tag == "h1" and "product_title" in classes and not self.title:
+            self.title = text
+        if "sku" in classes and attrs.get("data-entity-id") == "main":
+            self.sku = text
+        if (
+            tag == "span"
+            and "amount" in classes
+            and not any(p["tag"] == "del" for p in self.stack)
+            and any(
+                p["tag"] == "p"
+                and "price" in p["attrs"].get("class", "").split()
+                and p["attrs"].get("data-entity-id") == "main"
+                for p in self.stack
+            )
+        ):
+            self.display_prices.append(text)
+        if tag in {"th", "td"}:
+            row = next((p for p in reversed(self.stack) if p["tag"] == "tr"), None)
+            if row is not None:
+                row["cells"].append(text)
+        if tag == "tr" and len(node["cells"]) == 2 and all(node["cells"]):
+            self.specifications.append(dict(zip(("label", "value"), node["cells"])))
+
+
+def discover(html, collection):
+    parser = ProductHTML()
+    parser.feed(html)
+    result = []
+    for link in parser.links:
+        try:
+            url = checked_url(urljoin(collection, link))
+        except ValueError:
+            continue
+        if urlsplit(url).path.startswith("/ku/product/") and url not in result:
+            result.append(url)
+    return result
+
+
+def amount(value):
+    value = value.strip()
+    if not re.fullmatch(r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,2})?", value):
+        return None
+    number = Decimal(value.replace(",", ""))
+    return str(number) if number > 0 else None
+
+
+def parse_product(html, url):
+    checked_url(url)
+    parser = ProductHTML()
+    if len(html) > 2 * 1024 * 1024:
+        raise ValueError("Product HTML exceeds 2 MiB")
+    parser.feed(html)
+    meta = parser.meta
+    prices = []
+    price, currency = (
+        amount(meta.get("product:price:amount", "")),
+        meta.get("product:price:currency"),
+    )
+    if price and currency in {"USD", "IQD"}:
+        prices.append({"amount": price, "currency": currency, "evidence": "metadata"})
+    for text in parser.display_prices:
+        match = re.fullmatch(r"ع\.د\s*([0-9,.]+)", text)
+        if match and (price := amount(match[1])):
+            row = {"amount": price, "currency": "IQD", "evidence": "selected_display"}
+            if row not in prices:
+                prices.append(row)
+    availability = meta.get("product:availability", "").strip()
+    schema_stock = meta.get("availability", "")
+    availability = (
+        "out_of_stock"
+        if availability == "بەردەست نیە" or schema_stock.endswith("/OutOfStock")
+        else "in_stock"
+        if availability == "بەردەستە" or schema_stock.endswith("/InStock")
+        else "unknown"
+    )
+    image = meta.get("og:image")
+    if image:
+        try:
+            image = checked_url(image)
+            if not urlsplit(image).path.startswith("/media/"):
+                image = None
+        except ValueError:
+            image = None
+    holds = []
+    for missing, reason in [
+        (not parser.title, "missing_title"),
+        (not parser.sku, "missing_selected_sku"),
+        (not prices, "missing_price"),
+        (not image, "missing_image"),
+        (availability == "unknown", "unknown_availability"),
+        (availability == "out_of_stock", "out_of_stock"),
+        (len({p["currency"] for p in prices}) > 1, "multiple_source_currencies"),
+    ]:
+        if missing:
+            holds.append(reason)
+    return {
+        "url": url,
+        "title": parser.title,
+        "sku": parser.sku,
+        "supplier_product_id": meta.get("product:retailer_item_id"),
+        "description": meta.get("og:description", "")[:4000],
+        "specifications": parser.specifications[:40],
+        "condition": meta.get("product:condition") or "unknown",
+        "availability": availability,
+        "prices": prices,
+        "image_url": image,
+        "holds": holds,
+        "sellable": False,
+    }
+
+
+def select_source_price(observation, policy):
+    preferred = policy.get("preferred_currency")
+    if preferred not in {"IQD", "USD"}:
+        return
+    choices = [row for row in observation["prices"] if row["currency"] == preferred]
+    if not choices and policy.get("allow_original_USD"):
+        choices = [row for row in observation["prices"] if row["currency"] == "USD"]
+    displayed = [row for row in choices if row["evidence"] == "selected_display"]
+    choices = displayed or choices
+    if len({row["amount"] for row in choices}) != 1:
+        return
+    observation["selected_source_price"] = choices[0]
+    observation["holds"] = [
+        reason
+        for reason in observation["holds"]
+        if reason != "multiple_source_currencies"
+    ]
+    observation["price_selection_method"] = "owner_currency_preference_no_conversion"
+
+
+def atomic_json(path, value):
+    with tempfile.NamedTemporaryFile(
+        "w", dir=path.parent, delete=False, encoding="utf-8"
+    ) as temporary:
+        json.dump(value, temporary, ensure_ascii=False, indent=2)
+        temporary.write("\n")
+        name = temporary.name
+        temporary.flush()
+        os.fsync(temporary.fileno())
+    os.replace(name, path)
+
+
+def collect(state, max_products, fetch=read_url, refresh_url=None):
+    if not 1 <= max_products <= 20:
+        raise ValueError("Choose an explicit batch of 1–20 products")
+    state = Path(state)
+    workflow = json.loads((state / "workflow.json").read_text())
+    sources = workflow.get("supplier_sources", [])
+    if not sources:
+        raise ValueError("No owner-approved supplier source is configured")
+    with (state / "collector.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        path = state / "products.json"
+        catalog = (
+            json.loads(path.read_text())
+            if path.exists()
+            else {"schema_version": 1, "products": {}}
+        )
+        if catalog.get("schema_version") != 1 or not isinstance(
+            catalog.get("products"), dict
+        ):
+            raise ValueError("Unsupported catalogue; existing data was preserved")
+        policy = workflow.get("pricing") or {}
+        for row in catalog["products"].values():
+            select_source_price(row["source_observation"], policy)
+        stamp = datetime.now(timezone.utc).isoformat()
+        results, errors, added, attempted = [], [], 0, 0
+        for source in sources:
+            collection = checked_url(source["url"])
+            if not urlsplit(collection).path.startswith("/ku/collection/"):
+                raise ValueError("Use an approved collection URL")
+            robots = RobotFileParser()
+            robots.parse(
+                fetch("https://www.jibalzone.com/robots.txt")[0]
+                .decode("utf-8")
+                .splitlines()
+            )
+
+            def page(url, robots=robots):
+                checked_url(url)
+                if not robots.can_fetch(AGENT, url):
+                    raise ValueError("Supplier robots policy disallows this URL")
+                return fetch(url)
+
+            raw, content_type = page(collection)
+            if content_type != "text/html":
+                raise ValueError("Collection did not return HTML")
+            known = {
+                r["source_observation"]["url"]: r["source_observation"].get(
+                    "observed_at", ""
+                )
+                for r in catalog["products"].values()
+            }
+            links = sorted(
+                discover(raw.decode("utf-8"), collection),
+                key=lambda url: known.get(url, ""),
+            )
+            if refresh_url:
+                if checked_url(refresh_url) not in links:
+                    raise ValueError("Refresh product is absent from the approved collection")
+                links = [refresh_url]
+            for url in links[: max_products - attempted]:
+                attempted += 1
+                try:
+                    raw, content_type = page(url)
+                    if content_type != "text/html":
+                        raise ValueError("Product did not return HTML")
+                    observation = parse_product(raw.decode("utf-8"), url) | {
+                        "observed_at": stamp,
+                        "source_sha256": hashlib.sha256(raw).hexdigest(),
+                    }
+                    if observation["image_url"]:
+                        try:
+                            data, mime = page(observation["image_url"])
+                            extensions = {
+                                "image/jpeg": ".jpg",
+                                "image/png": ".png",
+                                "image/webp": ".webp",
+                            }
+                            if mime not in extensions or not (
+                                data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n"))
+                                or data.startswith(b"RIFF")
+                                and data[8:12] == b"WEBP"
+                            ):
+                                raise ValueError(
+                                    "Source image is not a supported image file"
+                                )
+                            directory = state / "source-images"
+                            directory.mkdir(exist_ok=True, mode=0o700)
+                            image = directory / (
+                                hashlib.sha256(data).hexdigest() + extensions[mime]
+                            )
+                            if not image.exists():
+                                image.write_bytes(data)
+                                image.chmod(0o600)
+                            observation["local_image"] = str(image)
+                        except (OSError, ValueError) as error:
+                            observation["holds"].append("source_image_unavailable")
+                            errors.append(
+                                {
+                                    "url": observation["image_url"],
+                                    "error_type": type(error).__name__,
+                                    "error": str(error)[:300],
+                                }
+                            )
+                    select_source_price(observation, policy)
+                    key = hashlib.sha256(
+                        ("jibalzone:" + (observation["sku"] or url)).encode()
+                    ).hexdigest()[:24]
+                    previous = catalog["products"].get(key, {})
+                    added += not bool(previous)
+                    catalog["products"][key] = previous | {
+                        "id": key,
+                        "source_observation": observation,
+                    }
+                    results.append({"id": key, "source_observation": observation})
+                except (OSError, ValueError) as error:
+                    errors.append(
+                        {
+                            "url": url,
+                            "error_type": type(error).__name__,
+                            "error": str(error)[:300],
+                        }
+                    )
+        directory = state / "observations"
+        directory.mkdir(exist_ok=True, mode=0o700)
+        atomic_json(
+            directory / (stamp.replace(":", "-") + ".json"),
+            {"products": results, "errors": errors},
+        )
+        atomic_json(path, catalog)
+        return {
+            "attempted_products": attempted,
+            "observed_products": len(results),
+            "new_products": added,
+            "total_products": len(catalog["products"]),
+            "held_products": sum(
+                bool(r["source_observation"]["holds"]) for r in results
+            ),
+            "errors": errors,
+            "published": False,
+            "catalogue": str(path),
+        }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--state",
+        type=Path,
+        default=Path.home() / "Library/Application Support/SmartTechnology/Saman",
+    )
+    parser.add_argument("--max-products", type=int, required=True)
+    parser.add_argument("--refresh-url", help="Recheck one product from the approved collection before publication")
+    args = parser.parse_args()
+    print(json.dumps(collect(args.state, args.max_products, refresh_url=args.refresh_url), ensure_ascii=False))

@@ -281,6 +281,7 @@ export async function prepareBrowserSessionState(
   if (options.persistent === false) return;
   await releaseBrowserProfile(env.AGENT_BROWSER_PROFILE, binaryPath, env.AGENT_BROWSER_EXECUTABLE_PATH);
   check();
+  if (env.AGENT_BROWSER_PROFILE && env.AGENT_BROWSER_RESTORE_SAVE === "never") return;
   const directory = browserSessionsDirectory(env);
   const key = join(directory, session);
   let pending = preparedBrowserSessions.get(key);
@@ -610,6 +611,7 @@ export function agentBrowserIntegration(input: {
   encryptionKey: string;
   /** Guest sessions must never save cookies or localStorage to disk. */
   persistent?: boolean;
+  restoreSnapshots?: boolean;
   headless?: boolean;
   /** The egress gate port a launched Chrome connects through; without one the browser connects nowhere. */
   egressPort?: number;
@@ -645,9 +647,9 @@ export function agentBrowserIntegration(input: {
     else env.AGENT_BROWSER_AUTO_CONNECT = "1";
     env.AGENT_BROWSER_RESTORE_SAVE = "never";
   } else {
-    // A restore name, not a boolean; fixed-length because agent-browser matches name prefixes.
-    env.AGENT_BROWSER_RESTORE = browserRestoreKey(input.session);
-    env.AGENT_BROWSER_RESTORE_SAVE = input.persistent === false ? "never" : "auto";
+    // agent-browser 0.39 restores storage after loading the live origin, which can overwrite a freshly rotated token.
+    if (input.restoreSnapshots !== false) env.AGENT_BROWSER_RESTORE = browserRestoreKey(input.session);
+    env.AGENT_BROWSER_RESTORE_SAVE = input.persistent === false || input.restoreSnapshots === false ? "never" : "auto";
     if (input.persistent !== false) env.AGENT_BROWSER_PROFILE = browserProfileDirectory(input.session, input.dataDir);
     if (input.headless !== false || displayless) {
       env.AGENT_BROWSER_HEADLESS = "1";

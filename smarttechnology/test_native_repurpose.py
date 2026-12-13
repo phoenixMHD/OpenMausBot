@@ -1,0 +1,123 @@
+import json
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+from datetime import datetime, timezone
+
+import daily_products as daily
+import native_repurpose as native
+
+
+NOW = datetime(2026, 12, 12, 12, tzinfo=timezone.utc)
+
+
+class NativeRepurposeTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.state = Path(temp.name)
+        self.image = self.state / 'story.png'
+        self.image.write_bytes(b'\x89PNG\r\n\x1a\n' + b'\x00\x00\x00\rIHDR' + struct.pack('>II', 1080, 1920))
+        self.product = {'id': 'p1', 'source_observation': {'sku': 'SKU1', 'title': 'Laptop',
+            'observed_at': NOW.isoformat(), 'availability': 'in_stock', 'condition': 'new',
+            'holds': [], 'selected_source_price': {'amount': '100000', 'currency': 'IQD'}}}
+        self.workflow = {'asset_reuse_permission': {'status': 'owner_confirmed'},
+            'pricing': {'automation_rules': [{'currency': 'IQD', 'min_source_price': '100000',
+                'markup_percent': '20', 'delivery_included': True, 'owner_approved': True}]},
+            'repurpose': {'enabled': True, 'routes': {'facebook_story': {'enabled': True,
+                'account_url': 'https://www.facebook.com/example/', 'pilot_authorized': True,
+                'pilot': {'passed': True, 'native_url': 'https://facebook.com/stories/1/2/'}}}}}
+        self.accounts = {'facebook_story': {'account_url': 'https://www.facebook.com/example/',
+            'identity_verified': True, 'eligible': True, 'observed_at': NOW.isoformat(), 'evidence': 'Native Page Story composer'}}
+        self.parent = {'id': 'feed1', 'product_id': 'p1', 'sku': 'SKU1', 'network': 'facebook', 'format': 'feed',
+            'status': 'published', 'scheduled_at': NOW.isoformat(),
+            'history': [{'provider': {'native_url': 'https://facebook.com/example/posts/1'}}]}
+        self.package = {'product_id': 'p1', 'route': 'facebook_story', 'parent_intent_id': 'feed1',
+            'source_fingerprint': daily.source_fingerprint(self.product['source_observation']),
+            'sale_price': {'amount': '120000', 'currency': 'IQD', 'delivery_included': True},
+            'media_path': str(self.image), 'media_review': {'passed': True, 'sha256': daily.sha256(self.image)},
+            'caption': 'Verified introduction'}
+        self.save()
+        daily.atomic_json(self.state / 'daily-ledger.json', {'schema_version': 1, 'intents': [self.parent]})
+
+    def save(self):
+        for name, value in [('workflow', self.workflow), ('native-accounts', self.accounts), ('products', {'products': {'p1': self.product}})]:
+            daily.atomic_json(self.state / (name + '.json'), value)
+
+    def test_native_story_is_separate_from_feed_and_does_not_consume_metricool_slots(self):
+        self.package['scheduled_at'] = NOW.isoformat()
+        row = native.reserve(self.state, self.package, NOW)
+        self.assertEqual(row['transport'], 'browser')
+        self.assertEqual(row['status'], 'uncertain')
+        snapshot = {'quota': {'month': '2026-12', 'limit': 20, 'published': 1, 'evidence': 'Fresh planner'}}
+        self.assertEqual(daily.allowance(snapshot, daily.read_ledger(self.state), NOW), 6)
+        with self.assertRaisesRegex(ValueError, 'already has'):
+            native.reserve(self.state, self.package, NOW)
+        self.assertEqual(daily.read_ledger(self.state)['intents'][0], self.parent)
+
+    def test_published_parent_fresh_identity_and_approved_pilot_are_required(self):
+        for field, value, message in [('status', 'scheduled', 'published feed'), ('network', 'instagram', 'published feed')]:
+            changed = {**self.parent, field: value}
+            daily.atomic_json(self.state / 'daily-ledger.json', {'schema_version': 1, 'intents': [changed]})
+            with self.assertRaisesRegex(ValueError, message): native.reserve(self.state, self.package, NOW)
+        daily.atomic_json(self.state / 'daily-ledger.json', {'schema_version': 1, 'intents': [self.parent]})
+        self.accounts['facebook_story']['observed_at'] = '2026-12-11T12:00:00+00:00'
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'fresh'): native.reserve(self.state, self.package, NOW)
+        self.accounts['facebook_story']['observed_at'] = NOW.isoformat()
+        self.workflow['repurpose']['routes']['facebook_story']['pilot']['passed'] = False
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'pilot'): native.reserve(self.state, self.package, NOW)
+        self.assertEqual(native.reserve(self.state, self.package, NOW, pilot=True)['pilot'], True)
+
+    def test_wrong_story_dimensions_changed_price_or_media_are_held(self):
+        self.image.write_bytes(self.image.read_bytes()[:20] + struct.pack('>I', 1350))
+        self.package['media_review']['sha256'] = daily.sha256(self.image)
+        with self.assertRaisesRegex(ValueError, '1080'): native.reserve(self.state, self.package, NOW)
+        self.image.write_bytes(self.image.read_bytes()[:20] + struct.pack('>I', 1920))
+        self.package['media_review']['sha256'] = daily.sha256(self.image)
+        self.package['sale_price']['amount'] = '110000'
+        with self.assertRaisesRegex(ValueError, 'price'): native.reserve(self.state, self.package, NOW)
+        self.package['sale_price']['amount'] = '120000'
+        self.image.write_bytes(self.image.read_bytes() + b'changed')
+        with self.assertRaisesRegex(ValueError, 'reviewed media'): native.reserve(self.state, self.package, NOW)
+
+    def test_unknown_send_stays_reserved_and_native_proof_is_required(self):
+        row = native.reserve(self.state, self.package, NOW)
+        native.record_result(self.state, row['id'], {'status': 'uncertain', 'detail': 'Connection dropped'}, NOW)
+        with self.assertRaisesRegex(ValueError, 'already has'): native.reserve(self.state, self.package, NOW)
+        receipt = {'status': 'published', 'native_url': 'https://facebook.com/stories/1/2/',
+            'account_url': 'https://www.facebook.com/example/', 'verified': True,
+            'evidence_path': str(self.image), 'evidence_sha256': daily.sha256(self.image)}
+        with self.assertRaisesRegex(ValueError, 'native URL'):
+            native.record_result(self.state, row['id'], {**receipt, 'native_url': 'https://example.com/stories/1/2'}, NOW)
+        with self.assertRaisesRegex(ValueError, 'evidence'):
+            native.record_result(self.state, row['id'], {**receipt, 'evidence_sha256': 'changed'}, NOW)
+        result = native.record_result(self.state, row['id'], receipt, NOW)
+        self.assertEqual(result['status'], 'published')
+        self.assertEqual(result['native_url'], receipt['native_url'])
+
+    def test_marketplace_requires_approved_account_category_location_and_source_condition(self):
+        self.package['route'] = 'facebook_marketplace'
+        self.workflow['repurpose']['routes']['facebook_marketplace'] = {'enabled': True, 'pilot_authorized': True,
+            'account_url': 'https://facebook.com/example/', 'location': 'Owner verified city'}
+        self.accounts['facebook_marketplace'] = {**self.accounts['facebook_story'], 'account_url': 'https://facebook.com/example/'}
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'listing'): native.reserve(self.state, self.package, NOW, pilot=True)
+        self.package['listing'] = {'title': 'Laptop', 'condition': 'new', 'category': 'Laptops',
+            'location': 'Owner verified city', 'description': 'Source-verified laptop; contact the business to order.'}
+        self.package['listing']['location'] = 'Guessed location'
+        with self.assertRaisesRegex(ValueError, 'listing'): native.reserve(self.state, self.package, NOW, pilot=True)
+        self.package['listing']['location'] = 'Owner verified city'
+        self.assertEqual(native.reserve(self.state, self.package, NOW, pilot=True)['format'], 'marketplace')
+
+    def test_plan_lists_missing_destinations_without_spending_or_publishing(self):
+        report = native.plan(self.state, NOW)
+        self.assertEqual(report['jobs'][0]['parent_intent_id'], 'feed1')
+        self.assertEqual(report['jobs'][0]['route'], 'facebook_story')
+        self.assertEqual(len(daily.read_ledger(self.state)['intents']), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

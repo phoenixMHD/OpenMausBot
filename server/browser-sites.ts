@@ -460,9 +460,9 @@ async function visit(target: BrowserSitesTarget, deps: BrowserSitesDeps, site: s
     return { running: false, sites: signedInSites(after.cookies, after.origins) };
   };
   let live = await runningState(target, deps);
-  const starting = !live && signOut && keptProfile(target);
+  const starting = !live && keptProfile(target) && (signOut || target.env.AGENT_BROWSER_RESTORE_SAVE === "never");
   if (starting) {
-    if (!await (deps.start ?? defaultStart)(target)) throw new Error("The browser could not start to sign out. Try again.");
+    if (!await (deps.start ?? defaultStart)(target)) throw new Error("The browser could not start. Try again.");
     live = await runningState(target, deps);
   }
   try {

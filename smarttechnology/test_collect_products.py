@@ -1,0 +1,165 @@
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location(
+    "collector", Path(__file__).with_name("collect_products.py")
+)
+collector = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(collector)
+
+PRODUCT = """<html><head><meta property="og:title" content="Example Laptop / 16">
+<meta property="og:image" content="https://www.jibalzone.com/media/example.jpg">
+<meta property="product:price:amount" content="1,000.00"><meta property="product:price:currency" content="USD">
+<meta property="product:availability" content="بەردەست نیە"><meta property="product:condition" content="new"></head>
+<body class="instock"><h1 class="product_title">Example Laptop / 16</h1>
+<span class="sku" data-entity-id="main">EX-16</span><span class="sku d-none">OTHER-VARIANT</span>
+<p class="price" data-entity-id="main"><del><span class="amount">ع.د 2,000,000</span></del><ins><span class="amount">ع.د 1,500,000</span></ins></p>
+<p class="price" data-entity-id="other"><span>ع.د 9,999</span></p></body></html>"""
+URL = "https://www.jibalzone.com/ku/product/example"
+COLLECTION = "https://www.jibalzone.com/ku/collection/laptops-computers"
+
+
+class CollectorTests(unittest.TestCase):
+    def test_explicit_refresh_checks_only_the_requested_approved_product(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            (state / 'workflow.json').write_text(json.dumps({'supplier_sources': [{'url': COLLECTION}]}))
+            calls = []
+
+            def fetch(url):
+                calls.append(url)
+                if url.endswith('robots.txt'):
+                    return b'User-agent: *\nAllow: /', 'text/plain'
+                if url == COLLECTION:
+                    return f'<a href="{URL}">Product</a>'.encode(), 'text/html'
+                return PRODUCT.encode(), 'text/html'
+
+            result = collector.collect(state, 1, fetch=fetch, refresh_url=URL)
+            self.assertEqual(result['observed_products'], 1)
+            self.assertIn(URL, calls)
+            with self.assertRaisesRegex(ValueError, 'approved collection'):
+                collector.collect(state, 1, fetch=fetch, refresh_url=URL + '-unlisted')
+
+    def test_stock_currency_and_selected_variant_are_preserved(self):
+        row = collector.parse_product(PRODUCT, URL)
+        self.assertEqual(row["sku"], "EX-16")
+        self.assertEqual(row["availability"], "out_of_stock")
+        self.assertIn("out_of_stock", row["holds"])
+        self.assertIn("multiple_source_currencies", row["holds"])
+        self.assertEqual(
+            row["prices"],
+            [
+                {"amount": "1000.00", "currency": "USD", "evidence": "metadata"},
+                {
+                    "amount": "1500000",
+                    "currency": "IQD",
+                    "evidence": "selected_display",
+                },
+            ],
+        )
+
+    def test_owner_currency_preference_uses_displayed_price_without_conversion(self):
+        row = collector.parse_product(PRODUCT, URL)
+        collector.select_source_price(
+            row, {"preferred_currency": "IQD", "allow_original_USD": True}
+        )
+        self.assertEqual(row["selected_source_price"]["amount"], "1500000")
+        self.assertEqual(row["selected_source_price"]["currency"], "IQD")
+        self.assertNotIn("multiple_source_currencies", row["holds"])
+        self.assertIn("out_of_stock", row["holds"])
+        self.assertFalse(row["sellable"])
+
+    def test_missing_and_invalid_fields_never_become_sellable(self):
+        row = collector.parse_product('<h1 class="product_title">Example</h1>', URL)
+        self.assertEqual(row["availability"], "unknown")
+        self.assertFalse(row["prices"])
+        self.assertIn("missing_image", row["holds"])
+        self.assertIn("unknown_availability", row["holds"])
+        bad = PRODUCT.replace("1,000.00", "NaN").replace(
+            "ع.د 1,500,000", "ask for price"
+        )
+        self.assertFalse(collector.parse_product(bad, URL)["prices"])
+
+    def test_urls_and_robots_are_respected(self):
+        for url in [
+            "http://www.jibalzone.com/ku/product/a",
+            "https://evil.test/ku/product/a",
+            "https://www.jibalzone.com@127.0.0.1/a",
+            "https://www.jibalzone.com:8443/a",
+        ]:
+            with self.assertRaises(ValueError):
+                collector.checked_url(url)
+        self.assertEqual(
+            collector.discover(
+                f'<a href="{URL}">x</a><a href="{URL}">x</a><a href="https://evil.test/ku/product/a">bad</a>',
+                COLLECTION,
+            ),
+            [URL],
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            (state / "workflow.json").write_text(
+                json.dumps({"supplier_sources": [{"url": COLLECTION}]})
+            )
+            calls = []
+
+            def denied(url):
+                calls.append(url)
+                return b"User-agent: *\nDisallow: /", "text/plain"
+
+            with self.assertRaises(ValueError):
+                collector.collect(state, 2, fetch=denied)
+            self.assertEqual(calls, ["https://www.jibalzone.com/robots.txt"])
+            self.assertFalse((state / "products.json").exists())
+
+    def test_repeat_collection_preserves_owner_data_and_history(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            (state / "workflow.json").write_text(
+                json.dumps({"supplier_sources": [{"url": COLLECTION}]})
+            )
+
+            def fetch(url):
+                if url.endswith("robots.txt"):
+                    return b"User-agent: *\nDisallow:", "text/plain"
+                if url == COLLECTION:
+                    return f'<a href="{URL}">x</a>'.encode(), "text/html"
+                if url == URL:
+                    return PRODUCT.encode(), "text/html"
+                return b"\xff\xd8\xffexample", "image/jpeg"
+
+            first = collector.collect(state, 2, fetch=fetch)
+            data = json.loads((state / "products.json").read_text())
+            key = next(iter(data["products"]))
+            data["products"][key]["owner_note"] = "Keep this note"
+            (state / "products.json").write_text(json.dumps(data))
+            second = collector.collect(state, 2, fetch=fetch)
+            after = json.loads((state / "products.json").read_text())
+            self.assertEqual(first["new_products"], 1)
+            self.assertEqual(second["new_products"], 0)
+            self.assertEqual(len(after["products"]), 1)
+            self.assertEqual(after["products"][key]["owner_note"], "Keep this note")
+            self.assertEqual(len(list((state / "observations").glob("*.json"))), 2)
+            self.assertFalse(after["products"][key]["source_observation"]["sellable"])
+
+            def failed_image(url):
+                if "/media/" in url:
+                    raise OSError("Image unavailable")
+                return fetch(url)
+
+            third = collector.collect(state, 2, fetch=failed_image)
+            self.assertEqual(third["observed_products"], 1)
+            self.assertEqual(third["attempted_products"], 1)
+            after = json.loads((state / "products.json").read_text())
+            self.assertIn(
+                "source_image_unavailable",
+                after["products"][key]["source_observation"]["holds"],
+            )
+            self.assertEqual(after["products"][key]["owner_note"], "Keep this note")
+
+
+if __name__ == "__main__":
+    unittest.main()

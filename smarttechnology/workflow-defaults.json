@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "mode": "awaiting_setup",
+  "supplier_sources": [
+    {
+      "name": "JibalZone",
+      "url": "https://www.jibalzone.com/ku/collection/laptops-computers",
+      "type": "public_collection",
+      "asset_reuse_permission": null
+    }
+  ],
+  "asset_reuse_permission": null,
+  "approved_logo": null,
+  "pricing": {
+    "status": "awaiting_exact_markup_and_delivery_rules",
+    "markup_percent_range": [
+      20,
+      30
+    ],
+    "preferred_currency": "IQD",
+    "allow_original_USD": true,
+    "delivery": {
+      "amount_range": [
+        5000,
+        10000
+      ],
+      "currency": "IQD",
+      "included_in_displayed_total": true
+    },
+    "automatic_currency_conversion": false
+  },
+  "delivery_returns_warranty": null,
+  "order_destination": {
+    "type": "social_inbox_and_direct_messages"
+  },
+  "new_products_per_day": null,
+  "metricool_brand": null,
+  "platforms": [],
+  "media_host": null,
+  "pilot_passed": false,
+  "image_processing": {
+    "method": "native_luna_background_exact_product",
+    "art_director_model": "gpt-6-luna",
+    "background_tool": "Codex native image_generation",
+    "product_and_logo": "exact source cut-out and original logo overlay",
+    "external_image_api_key_required": false,
+    "allowance": "Native image generation uses the connected Codex account; no separate paid image API fallback"
+  },
+  "video_processing": {
+    "method": "luna_storyboard_local_render",
+    "duration_seconds": 15,
+    "format": "9:16",
+    "scenes": 3,
+    "audio": "silent_aac",
+    "native_motion_video_generation": false,
+    "publishing_status": "draft_only"
+  },
+  "audio_selection": {
+    "policy": "require_same_day_verified_commercial_trend",
+    "fallback": "hold_without_evidenced_trend",
+    "preview_fallback": "explicitly_labelled_licensed_stock",
+    "target_region": "IQ",
+    "trend_region_order": ["IQ", "GLOBAL", "SA", "AE", "US"],
+    "publishing_requires_owner_approval": true,
+    "sources": [
+      {
+        "name": "TikTok Commercial Music Library",
+        "url": "https://ads.tiktok.com/business/creativecenter/music/pc/en",
+        "scope": "tiktok_only_unless_other_rights_verified"
+      },
+      {
+        "name": "Meta Sound Collection",
+        "url": "https://www.facebook.com/sound/collection/",
+        "scope": "meta_only_unless_other_rights_verified"
+      },
+      {
+        "name": "Mixkit technology stock music",
+        "url": "https://mixkit.co/free-stock-music/tag/technology/",
+        "license_url": "https://mixkit.co/license/modal/musicFree/",
+        "scope": "verify_current_commercial_social_video_license"
+      }
+    ]
+  }
+}

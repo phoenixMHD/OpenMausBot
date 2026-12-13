@@ -242,6 +242,24 @@ describe("signing a running browser out", () => {
     expect(saved()).toEqual({ cookies: [], origins: [] });
   });
 
+  it("reads a stopped profile-only browser without trusting an old snapshot", async () => {
+    const { home, current, target } = profile();
+    writeFileSync(current, SAVED_BY_ENGINE);
+    const kept = join(home, "kept-profile");
+    mkdirSync(kept);
+    const chrome = await fakeChrome([cookie("sid", "current.example.org")]);
+    let running = false;
+    const lifecycle: string[] = [];
+    const result = await listSignedInSites({ ...target, env: { ...target.env, AGENT_BROWSER_PROFILE: kept, AGENT_BROWSER_RESTORE_SAVE: "never" } }, {
+      engine: async (given, args) => running ? chrome.engine(given, args) : null,
+      start: async () => { lifecycle.push("start"); running = true; return true; },
+      stop: async () => { lifecycle.push("stop"); running = false; return true; },
+    });
+    expect(result).toEqual({ running: false, sites: [{ site: "current.example.org", cookies: 1, storage: 0, direct: true }] });
+    expect(lifecycle).toEqual(["start", "stop"]);
+    expect(chrome.jar).toHaveLength(1);
+  });
+
   it("starts a stopped browser with a kept profile to sign it out there too, then stops it again", async () => {
     const { home, current, target, saved } = profile();
     writeFileSync(current, SAVED_BY_ENGINE);

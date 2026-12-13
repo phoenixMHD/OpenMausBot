@@ -31,4 +31,4 @@ for (const args of [['server/dev-server.ts'], [join('node_modules', 'vite', 'bin
 process.on('SIGINT', () => stop());
 process.on('SIGTERM', () => stop());
 console.log(`LEAD Company Pilot: http://127.0.0.1:${ports.ui}`);
-console.log('Ctrl-C stops only these pilot processes. No automatic sending or startup service is installed.');
+console.log('Ctrl-C stops only this interface. Daily automation stays with the separate LEAD Employees worker.');

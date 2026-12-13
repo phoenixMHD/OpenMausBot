@@ -571,6 +571,20 @@ describe("restoring exactly one browser profile", () => {
     expect(vi.mocked(spawn).mock.calls[0][2]?.env?.AGENT_BROWSER_RESTORE).toBe("work");
   });
 
+  it("preserves old exports without importing them for profile-only persistence", async () => {
+    const { directory, options } = fixture();
+    const legacy = join(directory, "work-work.json.enc");
+    writeFileSync(legacy, "old login snapshot");
+    const kept = join(directory, "kept-profile");
+    mkdirSync(kept);
+    await prepareBrowserSessionState("fixture-browser", "work", {
+      env: { ...options.env, AGENT_BROWSER_PROFILE: kept, AGENT_BROWSER_RESTORE_SAVE: "never" },
+    });
+    expect(readFileSync(legacy, "utf8")).toBe("old login snapshot");
+    expect(existsSync(join(directory, `${browserRestoreKey("work")}-work.json.enc`))).toBe(false);
+    expect(vi.mocked(spawn)).not.toHaveBeenCalled();
+  });
+
   it.skipIf(!posix)("frees a kept profile a lock from another computer holds before the browser starts on it", async () => {
     const { directory, options } = fixture();
     const kept = join(directory, "..", "kept-profile");
@@ -926,6 +940,15 @@ describe("installing the browser engine", () => {
 });
 
 describe("what a bot gets", () => {
+  it("can keep Chrome's own profile without replaying a stale authentication snapshot", () => {
+    const spec = agentBrowserIntegration({ binaryPath: "/x", session: "native-profile", encryptionKey: "k", env: {}, restoreSnapshots: false });
+    expect(spec.env.AGENT_BROWSER_PROFILE).toBe(browserProfileDirectory("native-profile"));
+    expect(spec.env.AGENT_BROWSER_ENCRYPTION_KEY).toBe("k");
+    expect(spec.env.AGENT_BROWSER_RESTORE_SAVE).toBe("never");
+    expect(spec.env).not.toHaveProperty("AGENT_BROWSER_RESTORE");
+    const guest = agentBrowserIntegration({ binaryPath: "/x", session: "guest", encryptionKey: "k", env: {}, persistent: false, restoreSnapshots: false });
+    expect(guest.env).not.toHaveProperty("AGENT_BROWSER_PROFILE");
+  });
   // Without a gate the browser connects nowhere: Chrome fails every connection through port 0.
   const gateArgs = ["--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", ...credentialStoreFlags()];
   const cacheArg = `--disk-cache-size=${64 * 1024 * 1024}`;

@@ -3,6 +3,11 @@ import { describe, expect, it } from "vitest";
 import { browserEngineConfigSchema, browserPaneWanted, cloudDisplayWanted } from "./config.ts";
 
 describe("browser engine proxy configuration", () => {
+  it("accepts an explicit profile-only persistence choice without changing the default", () => {
+    expect(browserEngineConfigSchema.parse({ restoreSnapshots: false }).restoreSnapshots).toBe(false);
+    expect(browserEngineConfigSchema.parse({}).restoreSnapshots).toBeUndefined();
+    expect(browserEngineConfigSchema.safeParse({ restoreSnapshots: "false" }).success).toBe(false);
+  });
   it("accepts an unauthenticated SOCKS5 endpoint", () => {
     expect(browserEngineConfigSchema.parse({ egress: { proxy: "socks5://127.0.0.1:1080" } }).egress?.proxy)
       .toBe("socks5://127.0.0.1:1080");

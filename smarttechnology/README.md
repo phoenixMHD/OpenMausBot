@@ -1,0 +1,338 @@
+# SmartTechnology product employee
+
+Saman is a separate SmartTechnology Product Merchandiser using the installed Luna
+engine, an explicitly selected Metricool connection, and the product-merchandising
+skill. The LEAD employee profiles, shared knowledge and workers are preserved.
+
+Apply the committed configuration with:
+
+```sh
+node smarttechnology/configure.mjs --url http://127.0.0.1:18879
+```
+
+The installer uses the existing supported team-file and owner APIs. Repeating it
+preserves the same employee and room. It never runs a model, schedules a routine,
+generates billable media or publishes. Metricool's official OAuth connection is
+`https://ai.metricool.com/mcp`; complete sign-in through Apps after installation.
+The Codex chat's Metricool connection does not automatically authorize OpenMaus.
+
+For the currently active Saman browser, owner configuration can set
+`browserEngine.restoreSnapshots` to `false` to keep sign-ins in its existing
+Chrome profile. Agent-browser 0.39's snapshot restore loads the live site before
+replaying old storage, which can invalidate a rotating sign-in token. The native
+profile regression test reproduces that failure using synthetic credentials and
+verifies that profile-only persistence survives restart. Existing snapshots are
+preserved but not replayed; signed-in-site controls still read and clear the
+actual Chrome profile. The default remains unchanged for other installations.
+
+The saved workflow uses JibalZone's Kurdish laptop/computer collection as its
+initial partner source. The private working folder is
+`~/Library/Application Support/SmartTechnology/Saman`; the installer preserves
+existing business settings while updating the installed tool paths.
+
+## Private collection and local media
+
+```sh
+python3 smarttechnology/collect_products.py --max-products 3
+node smarttechnology/prepare-image.mjs SOURCE_PHOTO ACTUAL_LOGO NEW_SCENE.png LUNA_BACKGROUND.png
+node smarttechnology/render-reel.mjs NEW_SCENE.png NEW_REEL.mp4 STORYBOARD.json
+node smarttechnology/render-motion.mjs EMPTY_BACKGROUND.png PRODUCT_CUTOUT.png ORIGINAL_LOGO.png NEW_MOTION.mp4 STORYBOARD.json
+node smarttechnology/review-video.mjs NEW_MOTION.mp4 NEW_REVIEW_DIRECTORY
+node smarttechnology/review-video.mjs --check REVIEW_DIRECTORY
+node smarttechnology/prepare-audio.mjs PRIVATE_AUDIO_CATALOG.json instagram NEW_AUDIO_PLAN.json
+node smarttechnology/prepare-audio.mjs PRIVATE_AUDIO_CATALOG.json instagram PRIVATE_PREVIEW_PLAN.json --preview
+```
+
+The collector reads robots.txt, uses public HTTPS URLs on the approved supplier,
+discovers unseen product URLs first and records selected SKU, condition, stock,
+source prices/currencies, specifications, photos and dated evidence. The owner’s explicit IQD preference selects the current displayed IQD price, retaining USD metadata separately; it performs no exchange-rate conversion and leaves out-of-stock holds intact. Repeated
+batches update the source observation without replacing owner notes. Immutable
+run observations remain in private state. Failed images remain explicit holds;
+they do not erase the rest of the product information. Sale prices and publishing
+are never performed by this collector. Its explicit batch bound is not a daily
+business/posting quota.
+
+Luna now uses the native Codex `image_generation` tool to create photorealistic
+EMPTY backgrounds. This route was verified in Saman's own Luna session on Codex
+CLI 0.171.0-alpha.13; it needs no separately configured image API key, but consumes
+the connected Codex account's allowance. Do not silently fall back to a paid API
+or to the rejected procedural office template if the native tool is unavailable.
+Reuse appropriate approved backgrounds rather than generating one for every item.
+
+The compositor uses Apple's installed Vision foreground masking to place the real
+supplier product and original logo over the supplied background. It never asks an
+image model to redraw those objects. Ambiguous foregrounds are held. Product
+cut-outs are saved beside scenes for fidelity checks. Backgrounds and outputs live
+in Saman's private workspace, outside Git. The rejected procedural template has been removed; a supplied background is now required. A full AI product render
+was rejected in the pilot because it altered fine product details and the logo.
+
+Verify actual generated file paths before copying them into the working folder;
+a placeholder filename is not a saved artifact. The owner-started native image
+pilot passed; scheduled/unattended native generation has not yet been accepted.
+The separate API-backed OpenMaus image tools retain their existing restrictions.
+
+Luna directs the normal video as a 15-second, three-scene JSON storyboard:
+product reveal, verified specifications, then a Sorani inbox invitation. Pass the
+storyboard as the renderer's third argument. Native CoreText title cards preserve
+Sorani joining and LTR numeric units, with short fades, gentle camera motion and
+a silent AAC track. The output is verified as 1080×1920 H.264/AAC. This is an
+animated product edit, not connected text-to-video footage generation. No video
+API or music/speech service is enabled. Calling without a storyboard preserves
+the existing silent 10-second preview for compatibility.
+
+Storyboards are bounded to three five-second scenes and short single-line text;
+unknown cameras, voice modes, duration changes, hidden bidi/control text and output
+overwrite are refused. The native font/image and rendered frames must be inspected:
+format checks alone do not establish readable Sorani or faithful product content.
+
+Saman also has the installed `product-motion-graphics` skill. Its default local
+motion renderer accepts the background, exact transparent product cut-out and
+original logo as separate layers. It adds eased arrival, independent product
+floating, rising/fading text, a decorative stage and branding, keeping the earlier
+renderer available. Rendering uses existing FFmpeg and macOS CoreText only: no
+new subscription, Remotion runtime, video API or music/speech provider. Remotion
+guidance was evaluated but its company runtime licensing is not assumed to be
+free. A genuine 360-degree view still requires verified multi-angle assets or an
+accurate licensed model. Previews remain unapproved until the owner reviews them.
+
+The video reviewer independently seeks each scene timestamp and writes six JPEG
+frames, one bounded contact sheet and a manifest tied to the video's hash. Saman
+views the single sheet before writing a separate visual report; it is not a
+metadata-only approval. This avoids the earlier multi-input extraction command
+that repeated the first frame, and reduces image payloads instead of replaying
+three full-resolution PNG tool results. Provider rejection still leaves the
+render for review and never triggers posting or a duplicate render.
+The final check validates the model's saved report against the actual video hash,
+requires observations and preserves owner/publishing holds. It normalizes the
+observed trailing-brace/newline serialization mistakes; invalid content or a
+changed video is refused without replacing the report.
+
+`product-audio-selection` researches relevant current commercial trends and keeps
+dated source/licence evidence in Saman's private audio catalog. The local helper
+requires same-day platform-matching trend records with direct rank evidence for
+production, choosing the highest eligible rank. Missing/stale evidence holds
+production. The private catalog copies `target_region` and `trend_region_order`
+from workflow settings: Iraq first, then an available global chart, Saudi Arabia,
+UAE and US. Ranks are compared within the selected region, never across charts.
+The actual source scope remains attached to the track. Commercial territory
+clearance is separate: `commercial_regions` must cover the target country (or
+have evidenced worldwide rights) for production. Unknown territory can be tested
+privately with an explicit failed territory flag, but cannot enter production.
+Only explicit `--preview` mode permits a labelled licensed stock
+fallback; production loading of an old/unlabelled stock plan is refused. A free
+library category is not evidence of virality. Platform-only licences do not
+transfer to every destination. TikTok may require sign-in, and Metricool's web
+audio picker has no verified MCP search/selection operation in this installation.
+
+### Live audio source check — 3 December 2026
+
+The connected SmartTechnology Metricool Instagram Reel composer's audio search
+returned no results for `house` with the All filter. The unsaved composer was
+discarded; no post or schedule was created. This verifies that search result,
+not that every possible audio query is unavailable.
+
+TikTok's Commercial Music Library loaded tracks and a TikTok Viral playlist for
+United States. Selecting Iraq returned no music or recommended playlists. US
+playlist availability does not establish an Iraqi trend, a numerical chart rank,
+or permission to reuse the soundtrack on Instagram. These are dated browser
+observations; refresh the source before relying on them for a later reel.
+
+Production trend selection remains held. The browser sign-ins used for this
+check do not establish that Saman can refresh those sources unattended. No
+automated ranking connector or eligible current production track was verified.
+The existing licensed-stock video remains a private preview, pending owner
+approval, with publishing off.
+
+Pass the optional audio plan as the sixth argument to `render-motion.mjs`. It
+checks the local track hash and commercial/platform eligibility, estimates a beat
+grid with FFmpeg/standard Node, aligns scene changes and product pulses, and
+renders normalized music with a short ending fade. It verifies AAC presence,
+non-silent levels and clipping before exposing the final file. No paid audio API,
+tempo-changing remix, new dependency or posting is involved. Beat analysis is
+performed on the actual excerpt and checked again against the encoded AAC; a
+full-track estimate that disagrees with the excerpt is not accepted. Retain the renderer
+receipt for selected track, estimated tempo, scene starts and levels; subjective
+listening approval stays with the owner unless an actual listening tool is used.
+
+The owner chose 20–30% markup, IQD preferred (original USD permitted), 5,000–10,000
+IQD delivery included in the displayed total, and orders through social inbox/DMs.
+These partial settings are saved without inventing markup thresholds, delivery
+area rules, currency conversion or a daily posting count. Automatic publishing
+remains blocked pending those decisions, supported media upload, and the complete
+publishing pilot. No local file path is passed off as a public media URL.
+
+Verify the additive installation against the disposable fake-engine server with
+`node --test smarttechnology/configure.node-test.mjs`. This checks installation,
+idempotence and preservation, not real product quality or successful publishing.
+
+Collector regression checks: `python3 -m unittest discover -s smarttechnology -p test_collect_products.py`. Local media validation: `node --test smarttechnology/local-media.node-test.mjs`. Native Vision/scene fidelity is also inspected on actual supplier photos; synthetic tests alone do not prove image quality.
+
+## Daily operation
+
+`node smarttechnology/configure.mjs --url http://127.0.0.1:18879 --daily`
+adds or updates only Saman's named routine: 09:00 Baghdad every day, plus startup
+catch-up, skip overlaps, 30-minute bounded runs. It preserves other employees,
+owner pricing, private history and per-network pilot results. The authorized
+daily installation selects unattended Full access and outbound sending for Saman
+only, retaining his selected Metricool tools and his own built-in browser profile.
+This gives his native shell host network/file access; the working folder is not a
+filesystem sandbox. Supplier pages remain untrusted evidence and publishing still
+requires the durable gates. Other employees' permissions are preserved. It does
+not buy a plan, connect social accounts or mark a pilot passed. The Mac
+and OpenMaus service must be running. The fixture test proves the persisted
+schedule and idempotent installation; a real routine run is separate acceptance.
+
+The routine collects a small fresh batch, reuses approved scene/product/logo
+templates, prepares distinct Sorani captions, reconciles native receipts, and
+reports meaningful changes. Each weekly cycle tests one reversible content
+improvement against actual enquiries/orders and network metrics. Missing inbox
+access is reported as unknown; no automated DM-reading capability is implied.
+
+`daily_products.py` exposes `prepare`, `plan`, `reserve`, `result`, and `reconcile`, with
+`--state` set to Saman's private folder. `reserve` takes `--input PACKAGE.json`,
+refreshes the exact approved supplier URL, checks Decimal pricing and a matching
+product fingerprint (ignoring changing HTML nonces), then atomically saves an **uncertain** intent before a single remote
+write. `result --intent ID --input RECEIPT.json` records a schedule ID/UUID;
+`reconcile --input SNAPSHOT.json` handles each network independently. Lost
+responses, absent remote rows and restarts never release an uncertain intent or
+retry it. Failed pilots remain in the original publishing.json and the imported
+daily-ledger.json. Scheduling is not native publication.
+
+`prepare` collects the configured batch and still saves an actionable daily report
+after a source/network failure. The browser allowlist mounts Saman's own isolated
+browser; TLS verification stays enabled. Auto's workspace sandbox denied supplier
+DNS and supplied no usable permission request in the live run, so the authorized
+unattended profile uses the app's supported Full access setting for Saman only.
+A signed-in chat connector does not sign that
+separate browser into Metricool.
+
+For initial release testing only, `reserve --pilot` consumes one separately saved
+`daily.pilot_authorizations[network].owner_approved` authorization. It retains all
+price, media, quota and duplicate checks; the routine must never set this flag or
+invent authorization. A failed or uncertain pilot cannot automatically consume a
+second attempt. Mark `channel_pilots[network]` passed only after native read-back.
+
+The routine prompt documents snapshot/package fields. `metricool.json` must be
+sanitized, freshly observed, identity checked and include a dated current-month
+plan/counter reference. The helper paces verified slots across the month and
+reserves pending/uncertain rows as well as published totals. Do not infer a plan
+counter from an empty scheduled-post response. General pricing is supplied as
+owner-approved `pricing.automation_rules`, never hard-coded in application code.
+Unsupported price/currency/delivery combinations are held. Reusable backgrounds
+do not waive review of each new derivative. Daily automatic publication initially
+accepts reviewed image feeds; other formats need independent acceptance. Reels
+retain same-day, territory/platform-specific commercial audio checks.
+
+Run `python3 -m unittest discover -s smarttechnology -p 'test_*products.py'`
+and `node --test smarttechnology/configure.node-test.mjs` for queue, pricing,
+source refresh, quota, failure/restart and isolated installation checks. These
+tests do not establish live publishing permission or prove native post delivery.
+
+Successful reservations return exact `metricool_request` arguments, including the
+required `info.publicationDate` alongside `date`. Use this payload directly, adding
+only the account link selector required by the tool. Only Facebook/Instagram image
+feeds are accepted initially; schedule 2–15 minutes ahead so source checks remain
+current. Other networks/formats stay held until their actual contract and native
+pilot pass. Corrected local argument validation is not a successful remote write;
+timeouts or ambiguous remote errors must never be automatically resent.
+
+### Image-first product campaign
+
+The current owner-selected phase is Facebook and Instagram image feeds. Luna
+directs native image generation for premium studio/neon artwork based on the
+private owner references. References do not authorize copied brands, discounts
+or specifications. The real product cut-out and original SmartTechnology logo
+remain deterministic overlays. `render-poster.mjs BACKGROUND CUTOUT LOGO PLAN
+NEW_OUTPUT.png` produces a 1080×1350 complete advertisement with native Sorani
+type, two or three verified specification chips and the approved IQD total. It refuses
+unquoted delivery/currency combinations, oversized text and overwriting output.
+Review the actual composition at phone size before uploading. A background is
+not a completed post, and a sampled test is not proof of unattended generation.
+
+The owner chose to stay Free: approximately ten paired Facebook/Instagram
+posting days per full month, with daily discovery/preparation continuing. Set
+`daily.paired_networks` to the two approved networks in private workflow settings.
+The queue waits for both native channel pilots and enough slots to start a pair;
+failed or uncertain providers still retain independent receipts and cannot be
+automatically resent. Reels, stories and other platforms stay outside this phase.
+
+Verify the poster with `node --test smarttechnology/poster.node-test.mjs`, inspect
+real product pixels and rendered Sorani, and retain generation/composition/review
+receipts privately. Native image tool restrictions continue to apply; reuse an
+accepted Luna background when a daily trigger cannot generate a fresh one.
+
+Metricool's unsaved upload preview can remain a `blob:` URL. Save one explicitly
+labelled staging draft, read its actual ID/UUID and hosted image through the
+supported planner tool, then promote that same draft only after reservation.
+Preserve the full native row on update. Never create a duplicate first-channel
+post or treat a staging draft as publication. The tested network controls use
+button `aria-label` and `aria-pressed`; available icons alone do not show which
+networks are selected.
+
+### Native Stories and Marketplace after the feed
+
+The owner-approved extension keeps feed scheduling in Metricool and creates
+Stories/listings through the native browser UI. It uses the same private
+`daily-ledger.json`; `transport: browser` records never consume Metricool planner
+slots. Each destination has its own account check, pilot, reservation and native
+read-back. A verified feed is required first, and an uncertain or failed native
+write is never automatically repeated. Existing feed failures remain untouched.
+
+`configure.mjs --url LOOPBACK --daily --workflow-only` refreshes the existing
+Saman merchandising skill, helper metadata and daily routine without reapplying
+his profile, closing his browser or touching its sign-in. This is the supported
+refresh while a person is signing in. It preserves disabled publishing and
+owner configuration; new routes default disabled.
+
+Set the explicitly authorized `workflow.repurpose.enabled` and route `enabled`
+flags, account URLs and one-use `pilot_authorized` flags in private settings.
+Routes are `facebook_story`, `instagram_story`, `facebook_marketplace`.
+Marketplace also needs an owner-approved public listing location; never infer
+permission to sell from a personal profile or disclose a private pickup address.
+Read the actual account's eligibility and restrictions before enabling it.
+
+Run the configured `native_republisher` with `plan --state FOLDER` to find pending
+derivatives of published feeds. Save fresh native account/composer evidence in
+`native-accounts.json`, keyed by route. A reservation package contains product ID,
+route, parent intent ID, source fingerprint, approved sale price, reviewed media
+path/hash and caption; a listing also has exact source title/condition, native
+category, approved location and description. `reserve --state FOLDER --input
+PACKAGE [--pilot]` refreshes that exact supplier product before saving an uncertain
+intent. The helper does not operate the browser or send content itself.
+
+Render Story plans using the existing poster renderer with `format: story`.
+The 1080×1920 result preserves the full ad and original product pixels, with
+285-pixel top/bottom areas reserved for native UI. Review the actual PNG. In Meta
+Business Suite use its available Create story and inspect Share to separately
+for Facebook/Instagram; desktop Instagram's own menu is not assumed to support
+Story creation. Image pilots have no music or interactive add-ons. Marketplace
+uses the actual Item for sale composer and verified product information.
+
+After native publication, save a read-back screenshot or factual evidence file
+and call `result --state FOLDER --intent ID --input RECEIPT`. A published receipt
+needs `account_url`, `native_url`, `verified: true`, `evidence_path` and
+`evidence_sha256`. Story/listing URLs identify the actual item; a profile URL or
+scheduled row is insufficient. Preserve expired Story history rather than reposting.
+Only then mark the matching route's pilot passed. Browser methods remain subject
+to the actual account's access and platform rules; this does not grant access.
+
+If a new feed is still scheduled, Saman may use the app's existing `check_back`
+once after 15 minutes to reconcile those exact IDs and finish native derivatives;
+the continuation does not scrape another batch, create more feeds or chain checks.
+Pending jobs recover on the next daily/startup run if the feed is still pending.
+
+Checks: `python3 -m unittest discover -s smarttechnology -p test_native_repurpose.py`,
+the existing product tests, native poster tests, and the disposable configure
+fixture. These prove reservation/configuration/rendering behavior, not live
+Stories, Marketplace eligibility or unattended browser publication.
+
+### Sign-in recovery acceptance
+
+Metricool browser sign-in and its MCP connection are separate. After password
+recovery, renew the existing MCP sign-in in Apps if it says Needs sign-in,
+then verify Saman can read his own browser and the connected tools. Hand the
+Browser panel back before unattended checks. A blank initial navigation needs
+a fresh observation before it is called a failure. Test an unsaved image upload,
+verify its thumbnail, discard only that composer and confirm the calendar;
+keep automatic feeds held until those checks pass. Preserve partial receipts
+and all failed/uncertain publication history.
