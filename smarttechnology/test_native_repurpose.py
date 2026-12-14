@@ -98,6 +98,40 @@ class NativeRepurposeTests(unittest.TestCase):
         self.assertEqual(result['status'], 'published')
         self.assertEqual(result['native_url'], receipt['native_url'])
 
+    def test_instagram_story_accepts_exact_meta_publication_record_only(self):
+        url = ('https://business.facebook.com/latest/insights/object_insights/'
+               '?asset_id=123&business_id=456&content_id=789&nav_ref=story')
+        self.assertTrue(native.native_url(url, 'instagram', 'story'))
+        for bad in [url.replace('business.facebook.com', 'business.facebook.com.evil.test'),
+                    url.replace('https:', 'http:'), url.replace('content_id=789', 'content_id='),
+                    url + '&content_id=999', url + '&redirect=https://example.com',
+                    url.replace('asset_id=123', 'asset_id=abc'), url + '#other',
+                    url.replace('business.facebook.com', 'user@business.facebook.com')]:
+            with self.subTest(url=bad):
+                self.assertFalse(native.native_url(bad, 'instagram', 'story'))
+        self.assertFalse(native.native_url(url, 'instagram'))
+        self.assertFalse(native.native_url(url, 'facebook', 'story'))
+        self.assertFalse(native.native_url(url, 'facebook', 'marketplace'))
+
+    def test_meta_story_reconciliation_preserves_history_and_evidence_checks(self):
+        row = native.reserve(self.state, self.package, NOW)
+        ledger = daily.read_ledger(self.state)
+        ledger['intents'][-1].update(network='instagram', route='instagram_story',
+                                   account_url='https://instagram.com/example/')
+        daily.atomic_json(self.state / 'daily-ledger.json', ledger)
+        prior_history = list(ledger['intents'][-1]['history'])
+        receipt = {'status': 'published', 'native_url':
+            'https://business.facebook.com/latest/insights/object_insights/?asset_id=123&business_id=456&content_id=789',
+            'account_url': 'https://instagram.com/example/', 'verified': True,
+            'evidence_path': str(self.image), 'evidence_sha256': daily.sha256(self.image)}
+        with self.assertRaisesRegex(ValueError, 'evidence'):
+            native.record_result(self.state, row['id'], {**receipt, 'verified': False}, NOW)
+        result = native.record_result(self.state, row['id'], receipt, NOW)
+        self.assertEqual(result['status'], 'published')
+        self.assertEqual(result['history'][:len(prior_history)], prior_history)
+        self.assertEqual(daily.read_ledger(self.state)['intents'][0], self.parent)
+        self.assertEqual(len(daily.read_ledger(self.state)['intents']), 2)
+
     def test_marketplace_requires_approved_account_category_location_and_source_condition(self):
         self.package['route'] = 'facebook_marketplace'
         self.workflow['repurpose']['routes']['facebook_marketplace'] = {'enabled': True, 'pilot_authorized': True,

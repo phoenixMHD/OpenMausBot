@@ -3,7 +3,7 @@ import argparse
 import struct
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 from collect_products import atomic_json, collect
@@ -17,7 +17,17 @@ ROUTES = {'facebook_story': ('facebook', 'story'), 'instagram_story': ('instagra
 def native_url(url, network, format=None):
     parsed = urlparse(url or '')
     host = (parsed.hostname or '').removeprefix('www.')
-    if parsed.scheme != 'https' or parsed.username or parsed.password or parsed.query or parsed.fragment:
+    if parsed.scheme != 'https' or parsed.username or parsed.password or parsed.fragment:
+        return False
+    if network == 'instagram' and format == 'story' and parsed.netloc == 'business.facebook.com':
+        query = parse_qs(parsed.query, keep_blank_values=True)
+        required = {'asset_id', 'business_id', 'content_id'}
+        return (parsed.path == '/latest/insights/object_insights/'
+                and required <= query.keys() <= required | {'nav_ref'}
+                and all(len(values) == 1 for values in query.values())
+                and all(query[key][0].isascii() and query[key][0].isdecimal()
+                        and int(query[key][0]) > 0 for key in required))
+    if parsed.query:
         return False
     if host != ('instagram.com' if network == 'instagram' else 'facebook.com'):
         return False

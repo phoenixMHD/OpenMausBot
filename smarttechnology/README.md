@@ -346,3 +346,5 @@ Verify the installer against its isolated server, the native cut-out using a syn
 
 
 For Meta’s detached upload picker, the existing `agent_browser_upload` accepts exactly one of `selector` (file input) or `trigger` (observed upload control). The latter arms Chrome’s chooser interception, clicks once, supplies the already-authorized staged files to the event’s backend node and releases interception. It uses the same browser/profile, retains the existing owner-control and upload-path gates, and never submits the composer. The isolated native `file-picker.node-test.mjs` reproduces the selector failure and verifies the repaired upload with synthetic content only.
+
+Instagram Story verification may use the exact signed-in Meta Business Suite content-insights record, with numeric asset, business and content IDs, confirmed Published timestamp, matching account/artwork/price and hashed read-back evidence. This reconciles the original intent after the Story expires without sending it again. Direct Story links remain supported; general profiles, guessed IDs and publication toasts are insufficient.
