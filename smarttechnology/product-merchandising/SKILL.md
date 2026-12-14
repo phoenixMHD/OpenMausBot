@@ -9,7 +9,7 @@ Use only your own SmartTechnology working folder. Keep `sources.json`, `products
 
 ## Daily work budget
 
-Use a fresh routine execution and recover from the saved ledgers, not an old chat's assumptions. The routine uses the existing sleep-aware active-work safety limit; aim to finish within 20 minutes. Give each browser route at most three minutes and one relevant recovery. Save a concrete hold and continue independent work rather than repeating selectors or loading checks. An idle-closed own browser retains its Chrome profile: reopen the normal site and inspect it before claiming sign-in was lost. Never clear or change a working profile.
+Use a fresh routine execution and recover from the saved ledgers, not an old chat's assumptions. The routine uses the existing sleep-aware active-work safety limit; aim to finish within 20 minutes. Give each browser route at most three minutes and one relevant recovery. Save a concrete hold and continue independent work rather than repeating selectors or loading checks. An idle-closed own browser retains its Chrome profile: reopen the normal site and inspect it before claiming sign-in was lost. Never clear or change a working profile. The standing routine is in OpenMausBot; Codex automations.peek is a different scheduler and cannot prove this routine is absent. If the supported check_back tool is unavailable, preserve pending work for the next daily/startup run rather than asking the owner for a new automation.
 
 ## Readiness
 
