@@ -31,6 +31,7 @@ export async function uploadThroughPicker(url: unknown, files: string[], click: 
   };
   cdp = await connect(local, 5000, listeners);
   let timer: NodeJS.Timeout | undefined;
+  let supplied = false;
   try {
     await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
     await Promise.all(attaching);
@@ -40,8 +41,11 @@ export async function uploadThroughPicker(url: unknown, files: string[], click: 
     if (!selected) throw new Error('The upload control did not open a file picker. No file was uploaded.');
     if (files.length > 1 && !selected.multiple) throw new Error('This file picker accepts one file.');
     await cdp.send('DOM.setFileInputFiles', { files, backendNodeId: selected.node }, selected.session);
+    supplied = true;
   } finally {
     clearTimeout(timer);
+    const pending = chosen as { node: number; session: string } | null;
+    if (pending && !supplied) await cdp.send('DOM.setFileInputFiles', { files: [], backendNodeId: pending.node }, pending.session).catch(() => undefined);
     await Promise.allSettled([...sessions].map(session => cdp!.send('Page.setInterceptFileChooserDialog', { enabled: false }, session)));
     cdp.close();
   }

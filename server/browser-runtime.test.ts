@@ -683,6 +683,19 @@ describe("server-owned browser MCP runtime", () => {
     expect(reopened.content[1].text).toContain("third");
   });
 
+  it("keeps the idle-close sign-in notice truthful for a native profile without exported snapshots", async () => {
+    const value = runtime({ closeBrowser: async () => true });
+    const own = spec();
+    own.env.AGENT_BROWSER_RESTORE_SAVE = "never";
+    own.env.AGENT_BROWSER_PROFILE = "/fixture/kept-profile";
+    await value.agentRpc("profile-only", own, "tools/list", {});
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    expect(await value.closeIfIdle("profile-only", 10)).toBe(true);
+    const next = await value.agentRpc("profile-only", own, "tools/call", { name: "echo" }) as { content: Array<{ text: string }> };
+    expect(next.content[0].text).toMatch(/saved sign-ins are kept/);
+    expect(next.content[0].text).not.toMatch(/temporary browser/);
+  });
+
   it("tells a bot whose temporary browser closed while idle that its sign-ins went with it", async () => {
     const value = runtime({ closeBrowser: async () => true });
     const temporary = { ...spec(), env: { ...spec().env, AGENT_BROWSER_RESTORE_SAVE: "never" } };

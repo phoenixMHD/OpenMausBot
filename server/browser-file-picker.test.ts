@@ -46,4 +46,14 @@ describe('detached upload pickers', () => {
     expect(f.calls.some(call => call.method === 'DOM.setFileInputFiles')).toBe(false);
     expect(f.cdp.close).toHaveBeenCalledOnce();
   });
+  it('cancels an opened single-file picker when given too many files', async () => {
+    const f = fixture(), click = vi.fn(async () => { f.choose(); });
+    await expect(uploadThroughPicker('ws://127.0.0.1:9222/devtools/browser/x', [file(), file()], click, f.connect)).rejects.toThrow('accepts one file');
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(f.calls.filter(call => call.method === 'DOM.setFileInputFiles')).toEqual([
+      { method: 'DOM.setFileInputFiles', params: { files: [], backendNodeId: 27 }, session: 'own-page' },
+    ]);
+    expect(f.cdp.close).toHaveBeenCalledOnce();
+  });
+
 });
