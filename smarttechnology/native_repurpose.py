@@ -69,7 +69,11 @@ def plan(state, now):
                 hold = 'Native format pilot pending'
             jobs.append({'product_id': parent['product_id'], 'parent_intent_id': parent['id'], 'route': key,
                 'format': format, 'status': existing['status'] if existing else 'pending', 'hold': hold})
-    return {'jobs': jobs, 'publishes': False, 'metricool_slots_consumed': 0}
+    return {'jobs': jobs, 'pending_jobs': [job for job in jobs if job['status'] == 'pending'
+        and workflow.get('repurpose', {}).get('enabled') is True
+        and workflow.get('repurpose', {}).get('routes', {}).get(job['route'], {}).get('enabled') is True
+        and not workflow.get('repurpose', {}).get('routes', {}).get(job['route'], {}).get('hold')],
+        'publishes': False, 'metricool_slots_consumed': 0}
 
 
 def reserve(state, package, now, pilot=False):

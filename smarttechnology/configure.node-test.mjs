@@ -60,6 +60,8 @@ test('installation is additive and idempotent on the real disposable server', { 
     assert.equal(routines.routines[0].botId, first.employee_id);
     assert.equal(routines.routines[0].runOnStartup, true);
     assert.equal(routines.routines[0].enabled, true);
+    assert.equal(routines.routines[0].timeoutMinutes, undefined);
+    assert.equal(routines.routines[0].continuity ?? false, false);
     assert.equal(routines.routines[0].schedule.timeZone, 'Asia/Baghdad');
     assert.match(routines.routines[0].prompt, /NEVER schedule without a successful saved reservation/);
     assert.match(routines.routines[0].prompt, /native_republisher/);

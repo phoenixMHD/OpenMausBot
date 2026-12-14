@@ -112,6 +112,17 @@ class NativeRepurposeTests(unittest.TestCase):
         self.package['listing']['location'] = 'Owner verified city'
         self.assertEqual(native.reserve(self.state, self.package, NOW, pilot=True)['format'], 'marketplace')
 
+    def test_pending_jobs_exclude_existing_uncertain_stories_and_blocked_routes(self):
+        row = native.reserve(self.state, self.package, NOW)
+        report = native.plan(self.state, NOW)
+        self.assertEqual(report['pending_jobs'], [])
+        self.assertEqual(report['jobs'][0]['status'], 'uncertain')
+        self.workflow['repurpose']['routes']['facebook_marketplace'] = {
+            'enabled': True, 'hold': 'Page cannot sell on Marketplace'}
+        self.save()
+        self.assertEqual(native.plan(self.state, NOW)['pending_jobs'], [])
+        self.assertEqual(daily.read_ledger(self.state)['intents'][-1]['id'], row['id'])
+
     def test_plan_lists_missing_destinations_without_spending_or_publishing(self):
         report = native.plan(self.state, NOW)
         self.assertEqual(report['jobs'][0]['parent_intent_id'], 'feed1')

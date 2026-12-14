@@ -19,3 +19,18 @@ test('a supplied scene must be a supported image before native processing', () =
     assert.throws(() => prepareProductImage(photo, photo, join(folder, 'new.png')), /background is required/);
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
+
+
+test('white catalogue backgrounds preserve separate accessories and trim empty borders', { skip: process.platform !== 'darwin', timeout: 120000 }, () => {
+  const folder = mkdtempSync(join(tmpdir(), 'saman-accessory-'));
+  try {
+    const source = join(folder, 'source.png');
+    writeFileSync(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFAAAAAyCAIAAABET8urAAAAc0lEQVR4nO3PwRGAIBAEQSIxMEM0CFPT9z3gg8UB9tQGsF2en1WyD4wOePeAY8d5f7gxpHbAMWBgYGDg1IBjwMDAwMCpAceAgYGBgVMDjgEDAwMDpwYcmxN8NesCzxkwcD3gFQIGrrckuCfg3QPePeDdewHyScs/ru81EAAAAABJRU5ErkJggg==', 'base64'));
+    const result = prepareProductImage(source, source, join(folder, 'scene.png'), source);
+    assert.equal(result.isolation_method, 'border_connected_white_background');
+    assert.equal(result.cutout_width, 60);
+    assert.equal(result.cutout_height, 38);
+    assert.equal(result.requires_visual_review, true);
+    assert.equal(result.published, false);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});

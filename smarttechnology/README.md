@@ -59,7 +59,7 @@ the connected Codex account's allowance. Do not silently fall back to a paid API
 or to the rejected procedural office template if the native tool is unavailable.
 Reuse appropriate approved backgrounds rather than generating one for every item.
 
-The compositor uses Apple's installed Vision foreground masking to place the real
+For white catalogue photographs the compositor removes only near-white background connected to the image border, retaining separate pictured accessories. Other photos use Apple's installed Vision foreground mask to place the real
 supplier product and original logo over the supplied background. It never asks an
 image model to redraw those objects. Ambiguous foregrounds are held. Product
 cut-outs are saved beside scenes for fidelity checks. Backgrounds and outputs live
@@ -171,7 +171,7 @@ Collector regression checks: `python3 -m unittest discover -s smarttechnology -p
 
 `node smarttechnology/configure.mjs --url http://127.0.0.1:18879 --daily`
 adds or updates only Saman's named routine: 09:00 Baghdad every day, plus startup
-catch-up, skip overlaps, 30-minute bounded runs. It preserves other employees,
+catch-up and skip overlaps. Each execution starts fresh and recovers from saved state. It uses OpenMaus’s existing sleep-aware active-work safety limit (normally three hours) rather than an explicit 30-minute wall deadline that expires while the Mac sleeps. The workflow targets 20 minutes of active work and limits each browser route to three minutes and one relevant recovery. It preserves other employees,
 owner pricing, private history and per-network pilot results. The authorized
 daily installation selects unattended Full access and outbound sending for Saman
 only, retaining his selected Metricool tools and his own built-in browser profile.
@@ -336,3 +336,10 @@ a fresh observation before it is called a failure. Test an unsaved image upload,
 verify its thumbnail, discard only that composer and confirm the calendar;
 keep automatic feeds held until those checks pass. Preserve partial receipts
 and all failed/uncertain publication history.
+
+
+### Daily recovery checks
+
+A native Story upload/preview happens before `reserve`; a missing input cannot consume a send intent. Only `pending_jobs` may enter the composer. Existing uncertain/failed/published native work and saved route holds remain visible in `jobs` but never trigger an automatic resend. A blocked Story route does not stop feed preparation/publication. Persist the hold and skip it on subsequent daily runs until its cause changes and a preview-only retest passes. Do not reset existing intent statuses to retry them.
+
+Verify the installer against its isolated server, the native cut-out using a synthetic image with a separate accessory, and the native ledger tests. On real supplier photos inspect the complete source, cut-out and rendered ad. Use a preview-only Story upload/discard test before any live release; do not treat a cancelled upload or a completed routine as a published Story.

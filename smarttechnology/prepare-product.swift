@@ -16,6 +16,50 @@ func save(_ image: CGImage, _ path: String) throws {
     guard CGImageDestinationFinalize(destination) else { throw NSError(domain: "PNG could not be saved", code: 1) }
 }
 
+func whiteCatalogueCutout(_ source: CGImage) -> CGImage? {
+    let width = source.width, height = source.height
+    guard width >= 30, height >= 30 else { return nil }
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    return pixels.withUnsafeMutableBytes { bytes in
+        guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return nil }
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let data = bytes.bindMemory(to: UInt8.self)
+        func white(_ index: Int) -> Bool {
+            let offset = index * 4
+            let channels = [data[offset], data[offset + 1], data[offset + 2]]
+            return channels.min()! >= 246 && Int(channels.max()!) - Int(channels.min()!) <= 6
+        }
+        let border = Array(0..<width) + Array((height - 1) * width..<height * width)
+            + (1..<(height - 1)).flatMap { [$0 * width, $0 * width + width - 1] }
+        guard border.filter({ white($0) }).count * 100 >= border.count * 95 else { return nil }
+        var queue = [Int32]()
+        func add(_ index: Int) {
+            if data[index * 4 + 3] > 0 && white(index) {
+                data[index * 4 + 3] = 0
+                queue.append(Int32(index))
+            }
+        }
+        for index in border { add(index) }
+        var next = 0
+        while next < queue.count {
+            let index = Int(queue[next]); next += 1
+            if index % width > 0 { add(index - 1) }
+            if index % width + 1 < width { add(index + 1) }
+            if index >= width { add(index - width) }
+            if index + width < width * height { add(index + width) }
+            data[index * 4] = 0; data[index * 4 + 1] = 0; data[index * 4 + 2] = 0
+        }
+        var minX = width, minY = height, maxX = -1, maxY = -1
+        for index in 0..<(width * height) where data[index * 4 + 3] > 0 {
+            minX = min(minX, index % width); maxX = max(maxX, index % width)
+            minY = min(minY, index / width); maxY = max(maxY, index / width)
+        }
+        guard maxX - minX >= 29, maxY - minY >= 29, let image = context.makeImage() else { return nil }
+        return image.cropping(to: CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1))
+    }
+}
+
 func colour(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor { CGColor(red: r, green: g, blue: b, alpha: a) }
 
 
@@ -25,13 +69,22 @@ do {
     let logo = try image(CommandLine.arguments[2])
     let output = CommandLine.arguments[3]
     guard !FileManager.default.fileExists(atPath: output) else { throw NSError(domain: "Output already exists", code: 1) }
-    let handler = VNImageRequestHandler(cgImage: source, options: [:])
-    let request = VNGenerateForegroundInstanceMaskRequest()
-    try handler.perform([request])
-    guard let observation = request.results?.first, observation.allInstances.count == 1 else { throw NSError(domain: "Product isolation needs one clear foreground object; hold for review", code: 1) }
-    let buffer = try observation.generateMaskedImage(ofInstances: observation.allInstances, from: handler, croppedToInstancesExtent: true)
-    let cutout = CIImage(cvPixelBuffer: buffer)
-    guard let product = CIContext().createCGImage(cutout, from: cutout.extent), product.width >= 30, product.height >= 30 else { throw NSError(domain: "Foreground product is too small", code: 1) }
+    let product: CGImage
+    let isolationMethod: String
+    if let catalogue = whiteCatalogueCutout(source) {
+        product = catalogue
+        isolationMethod = "border_connected_white_background"
+    } else {
+        let handler = VNImageRequestHandler(cgImage: source, options: [:])
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        try handler.perform([request])
+        guard let observation = request.results?.first, observation.allInstances.count == 1 else { throw NSError(domain: "Product isolation needs one clear foreground object; hold for review", code: 1) }
+        let buffer = try observation.generateMaskedImage(ofInstances: observation.allInstances, from: handler, croppedToInstancesExtent: true)
+        let cutout = CIImage(cvPixelBuffer: buffer)
+        guard let masked = CIContext().createCGImage(cutout, from: cutout.extent), masked.width >= 30, masked.height >= 30 else { throw NSError(domain: "Foreground product is too small", code: 1) }
+        product = masked
+        isolationMethod = "vision_foreground_mask"
+    }
     let cutoutPath = String(output.dropLast(4)) + "-cutout.png"
     guard let context = CGContext(data: nil, width: 1080, height: 1920, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw NSError(domain: "Cannot create scene", code: 1) }
     let background = try image(CommandLine.arguments[4])
@@ -54,7 +107,7 @@ do {
     guard let scene = context.makeImage() else { throw NSError(domain: "Scene render failed", code: 1) }
     try save(product, cutoutPath)
     try save(scene, output)
-    let report: [String: Any] = ["path": output, "cutout": cutoutPath, "width": 1080, "height": 1920, "foreground_instances": observation.allInstances.count, "source_width": source.width, "source_height": source.height, "cutout_width": product.width, "cutout_height": product.height, "method": "Exact supplier cut-out and logo over supplied background", "background_source": CommandLine.arguments[4], "image_api_calls": 0, "requires_visual_review": true, "published": false]
+    let report: [String: Any] = ["path": output, "cutout": cutoutPath, "width": 1080, "height": 1920, "isolation_method": isolationMethod, "source_width": source.width, "source_height": source.height, "cutout_width": product.width, "cutout_height": product.height, "method": "Exact supplier cut-out and logo over supplied background", "background_source": CommandLine.arguments[4], "image_api_calls": 0, "requires_visual_review": true, "published": false]
     print(String(data: try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]), encoding: .utf8)!)
 } catch {
     FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
