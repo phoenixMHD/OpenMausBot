@@ -1,3 +1,4 @@
+import { uploadThroughPicker } from './browser-file-picker.ts';
 import { killCliTree, spawnCli } from "./procs.ts";
 import { scrubHeldSecrets } from "../shared/redact.ts";
 import { DEFAULT_BROWSER_RESULT_BUDGET, describePageChange, OBSERVE_PAGE_SCRIPT, parsePageState, READ_OPEN_PAGE_ONLY, readsAroundBrowser, scrubBrowserResult, shapeBrowserToolResult, slimBrowserToolList, stripHarnessOwnedArguments, verifiedBrowserNavigation, type PageState } from "./browser-tool-shape.ts";
@@ -30,9 +31,10 @@ const RELAYED_TOOL_SPECS = [
     name: BROWSER_UPLOAD_TOOL,
     description: "Put files into a file input (<input type=\"file\">), then submit its form as usual. files are absolute paths of files the person attached to this conversation or files in your own working folder; any other path is refused.",
     inputSchema: {
-      type: "object", additionalProperties: false, required: ["selector", "files"],
+      type: "object", additionalProperties: false, required: ["files"],
       properties: {
         selector: { type: "string", minLength: 1, description: "The file input: an @eN ref from a snapshot, or a CSS selector." },
+        trigger: { type: "string", minLength: 1, description: "The observed upload button, as an @eN ref or CSS selector. Clicked once after the picker listener is ready; omit selector." },
         files: { type: "array", minItems: 1, maxItems: 10, items: { type: "string", minLength: 1 }, description: "Absolute paths of the files to put in the input." },
       },
     },
@@ -659,6 +661,19 @@ export class BrowserRuntime {
     const command = Object.fromEntries([["action", action], ...fields.map((field) => [field, given[field]])]);
     try {
       if (!this.relayCommand) throw new Error(`This browser cannot ${action} here.`);
+      if (tool.name === BROWSER_UPLOAD_TOOL) {
+        if (Boolean(given.selector) === Boolean(given.trigger)) throw new Error('Use exactly one file input selector or upload-control trigger.');
+        if (given.trigger) {
+          if (attachesToChrome(spec.env)) throw new Error('Detached pickers are supported only in this bot’s own browser.');
+          if (typeof given.trigger !== 'string' || !Array.isArray(given.files) || given.files.some(file => typeof file !== 'string')) throw new Error('Use an upload control and file paths.');
+          const connection = await this.relayCommand(spec, session, { action: 'cdp_url' }, timeoutMs);
+          await uploadThroughPicker(connection.data?.cdpUrl, given.files as string[], async () => {
+            const clicked = await this.relayCommand!(spec, session, { action: 'click', selector: given.trigger }, timeoutMs);
+            if (!clicked.success) throw new Error(clicked.error ?? 'The upload control could not be clicked.');
+          });
+          return { content: [{ type: 'text', text: `Uploaded ${given.files.length} file(s) through the native picker. Verify the preview before submitting.` }] };
+        }
+      }
       const answer = await this.relayCommand(spec, session, command, timeoutMs);
       if (!answer.success) return { isError: true, content: [{ type: "text", text: answer.error ?? `The browser could not ${action} that element.` }] };
       return { content: [{ type: "text", text: JSON.stringify({ success: true, data: answer.data }) }] };
