@@ -250,10 +250,14 @@ def reserve_reply(state, package, now, pilot=False):
                 raise ValueError('No unused owner-account reply pilot for this exact test thread')
         else:
             accepted = inbox.get('reply_pilots', {}).get(row['channel'], {})
-            if (inbox.get('mode') != 'reply_verified' or accepted.get('passed') is not True
+            if (inbox.get('mode') not in {'reply_verified', 'owner_test_only'} or accepted.get('passed') is not True
                     or not any(r['id'] == accepted.get('reply_intent_id') and r.get('pilot')
                         and r['channel'] == row['channel'] and r['status'] == 'sent' for r in prior)):
                 raise ValueError('Automatic replies require a passed native channel reply pilot')
+            if inbox.get('mode') == 'owner_test_only':
+                test = inbox.get('controlled_test', {})
+                if test.get('owner_approved') is not True or test.get('channel') != row['channel'] or test.get('thread_id') != row['thread_id']:
+                    raise ValueError('Only the approved owner test thread may receive this staged reply')
         if (inbox.get('enabled') is not True or row['stage'] not in {'new', 'qualified', 'quoted', 'unclear'}
                 or not recent(row.get('updated_at'), now, 15) or not recent(row.get('message_at'), now, 24 * 60)):
             raise ValueError('A fresh open incoming enquiry within the 24-hour reply window is required')

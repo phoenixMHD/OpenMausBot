@@ -300,6 +300,12 @@ class DailyProductsTests(unittest.TestCase):
         package.update(inbound_fingerprint=enquiry['inbound_fingerprint'])
         with self.assertRaisesRegex(ValueError, 'draft'):
             daily.reserve_reply(self.state, {**package, 'text': 'Changed'}, NOW)
+        self.workflow['inbox']['mode'] = 'owner_test_only'
+        self.save_workflow()
+        other = daily.record_sale(self.state, 'enquiry', self.enquiry(thread_id='other', text='Another customer',
+            source_url='https://business.facebook.com/latest/inbox/messenger?asset_id=123&selected_item_id=other', draft='How can I help?'), NOW)
+        with self.assertRaisesRegex(ValueError, 'owner test thread'):
+            daily.reserve_reply(self.state, {'enquiry_id': other['id'], 'inbound_fingerprint': other['inbound_fingerprint'], 'text': other['draft']}, NOW)
         reply = daily.reserve_reply(self.state, package, NOW)
         self.assertEqual(reply['status'], 'uncertain')
         with self.assertRaisesRegex(ValueError, 'read-back'):

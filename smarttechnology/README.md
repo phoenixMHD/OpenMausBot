@@ -362,3 +362,5 @@ Reply sending uses `reserve-reply` before one native Send and `reply-result` aft
 Direct-message replies require an incoming timestamp within 24 hours and fresh local observation within 15 minutes. Comments remain capture/draft-only. This deliberately uses no extended-window exceptions: https://developers.facebook.com/docs/messenger-platform/send-messages/ .
 
 SAMAN TEST conversations and their orders/replies are excluded from commercial enquiry/order counts and product-demand ranking; the report lists test enquiries separately.
+
+For the fresh-context product-answer acceptance, `owner_test_only` temporarily permits only the exact approved owner conversation after its channel pilot has passed. All other customer threads remain blocked until the mode is explicitly switched to `reply_verified`.
