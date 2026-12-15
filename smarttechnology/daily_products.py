@@ -181,7 +181,7 @@ def record_sale(state, kind, event, now):
                 row = {'id': str(uuid4()), 'channel': event['channel'], 'thread_id': event['thread_id'],
                        'created_at': now.isoformat(), 'history': []}
                 rows.append(row)
-            row['is_test'] = row.get('is_test', False) or event['text'].startswith('SAMAN TEST')
+            row['is_test'] = row.get('is_test', False) or event['text'].strip().upper().startswith('SAMAN TEST')
             details = {key: event.get(key) for key in ['direction', 'message_at', 'text', 'source_url', 'product_id',
                 'stage', 'next_action', 'draft', 'publication_intent_id']}
         else:
@@ -245,7 +245,7 @@ def reserve_reply(state, package, now, pilot=False):
         if pilot:
             test = inbox.get('controlled_test', {})
             if (test.get('owner_approved') is not True or test.get('channel') != row['channel']
-                    or test.get('thread_id') != row['thread_id'] or not row['text'].startswith('SAMAN TEST')
+                    or test.get('thread_id') != row['thread_id'] or not row['text'].strip().upper().startswith('SAMAN TEST')
                     or any(r.get('pilot') and r['channel'] == row['channel'] for r in prior)):
                 raise ValueError('No unused owner-account reply pilot for this exact test thread')
         else:

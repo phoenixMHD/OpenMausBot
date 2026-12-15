@@ -261,7 +261,7 @@ class DailyProductsTests(unittest.TestCase):
 
     def test_reply_pilot_is_one_use_and_uncertain_reply_cannot_be_retried(self):
         enquiry = daily.record_sale(self.state, 'enquiry', self.enquiry(
-            text='SAMAN TEST How much is this laptop?', draft='What will you use it for?'), NOW)
+            text='Saman test How much is this laptop?', draft='What will you use it for?'), NOW)
         package = {'enquiry_id': enquiry['id'], 'inbound_fingerprint': enquiry['inbound_fingerprint'],
                    'text': enquiry['draft']}
         with self.assertRaisesRegex(ValueError, 'pilot'):
