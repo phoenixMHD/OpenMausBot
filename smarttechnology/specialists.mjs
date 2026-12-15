@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const routineName = 'Saman — daily SmartTechnology products';
+const profileFields = ['id','name','section','soul','modelSelection','toolScope','mcpServers','composio','approvalMode','browser','browserProfile','chiefOfStaff'];
+const protectedProfile = bot => Object.fromEntries(profileFields.map(key=>[key,bot[key]]));
+
+export function specialistDailyPrompt(folder, workers, inboxMode = 'pending') {
+  return `You are Saman, SmartTechnology's team/creative lead. Work only in ${folder}. Read workflow.json and your smarttechnology-team-lead skill. Existing product rules, quotas, pilots and uncertain-write holds remain mandatory. Use narrow sequential handoffs, not the former all-in-one browser workflow. Never delegate both browser workers at once. They share your saved browser; after an accepted coordinate_bots handoff, end your turn for automatic continuation. Use exact ids below; do not create employees or another scheduler.
+1. Customer care mode is ${inboxMode}. ${inboxMode === 'daily' ? `Call coordinate_bots for Narin (${workers.customer_care}) with one task: inspect today's actual incoming enquiries under your customer-care skill and save inbox-check.json in ${folder}; only send through existing passed inbound gates. On return read that dated evidence.` : 'Do not schedule Narin yet: her incoming-message trigger/cadence is awaiting owner choice. Record this hold without treating it as zero incoming messages.'}
+2. Run the configured daily helper prepare once. If exec_command returns session_id, use write_stdin until exit; never end while preparation is running. Preserve its exact source_check. Prepare reviewed image/caption packages for eligible ranked products using the current owner-approved source/media/commercial rules and existing compositor. No paid image fallback or bypass of owner-started image restrictions. Existing source/image holds are concrete preparation results, not permission to fabricate.
+3. Call coordinate_bots for Azad (${workers.publisher}) with one task: refresh the actual Metricool quota, inspect today's prepared packages and existing intents, publish/reconcile only what your product-publisher skill and deterministic gates permit, and save publisher-check.json in ${folder}. Never write posts yourself. On return read that dated evidence and native outcomes; scheduled is not published.
+4. Read sales_summary and the actual source/publisher/customer files. Save team-daily-result.json with observed_at, each job status, exact source_check, evidence paths, actual published/sent/held outcomes and owner decisions. Old/missing evidence means incomplete. A teammate's completed status alone is not proof. At most one narrow corrective handoff for a read/preparation mistake; never automatically repeat a failed/uncertain write. Preserve the pending native Stories/Marketplace jobs; their new specialist is deferred. Do not change other employees, accounts or business settings.
+Report only meaningful work/results or a new owner decision. No hourly AI health-check messages. Work is daily/startup; resume from existing evidence and reservations after interruptions rather than creating duplicates.`;
+}
+
+export async function configureSpecialists(url, folder, { activate = false, inboxMode = 'pending' } = {}) {
+  if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(url)) throw new Error('An explicit loopback URL is required.');
+  if (!['pending','daily'].includes(inboxMode)) throw new Error('Choose pending or daily inbox mode.');
+  folder = resolve(folder);
+  const api = async (path, body, method = body ? 'POST' : 'GET') => {
+    const r = await fetch(`${url}/api/${path}`, {method,headers:{'content-type':'application/json'},...(body ? {body:JSON.stringify(body)} : {}),signal:AbortSignal.timeout(15000)});
+    if (!r.ok) throw new Error(`${path}: HTTP ${r.status}: ${(await r.text()).slice(0,250)}`);
+    return r.json();
+  };
+  const before = (await api('bots?messages=0')).bots;
+  const template = JSON.parse(readFileSync(new URL('./specialists.json',import.meta.url),'utf8'));
+  for (const entry of template.bots) {
+    const found=before.filter(bot=>bot.name.toLowerCase()===entry.name.toLowerCase());
+    if (found.length>1 || found.some(bot=>bot.section!=='SmartTechnology')) throw new Error(`${entry.name} name collision; preserve existing employees.`);
+    if (found.some(bot=>bot.busy || bot.tasks?.some(task=>task.busy || task.activity==='waiting-on-you'))) throw new Error(`Wait until ${entry.name} is idle.`);
+  }
+  const saman=before.find(bot=>bot.name==='Saman' && bot.section==='SmartTechnology');
+  if (!saman || !saman.modelSelection) throw new Error('Existing configured Saman is required.');
+  if (saman.browserProfile==='guest') throw new Error('A saved persistent Saman browser is required.');
+  const workflowPath=join(folder,'workflow.json');
+  const workflow=JSON.parse(readFileSync(workflowPath,'utf8'));
+  if (activate) {
+    const acceptance=workflow.specialists?.acceptance;
+    const expected=workflow.specialists?.workers;
+    if (!acceptance?.passed || !acceptance.evidence_path || !expected || JSON.stringify(acceptance.workers)!==JSON.stringify(expected) || JSON.stringify(acceptance.model)!==JSON.stringify(saman.modelSelection) || acceptance.browser_profile!==saman.browserProfile) throw new Error('Fresh specialist acceptance for these workers, model and browser is required before activation.');
+  }
+  const routines=(await api('routines')).routines.filter(row=>row.botId===saman.id && row.name===routineName);
+  if (routines.length>1) throw new Error('Duplicate Saman routines; preserve for review.');
+  if ((await api('routines')).runs.some(run=>['queued','running'].includes(run.status) && template.bots.some(entry=>before.find(bot=>bot.id===run.botId)?.name===entry.name))) throw new Error('Wait for active SmartTechnology runs.');
+  const servers=(await api('mcp/servers')).servers;
+  if (!servers.some(server=>server.name==='metricool' && server.enabled && server.url==='https://ai.metricool.com/mcp')) throw new Error('Preserve and restore the existing Metricool connection first.');
+  mkdirSync(join(folder,'source-checks'),{recursive:true,mode:0o700});
+  const backup=join(folder,'source-checks/specialist-setup-before.json');
+  try {writeFileSync(backup,JSON.stringify({profiles:before.filter(bot=>template.bots.some(entry=>entry.name===bot.name)).map(protectedProfile),routine:routines[0] ?? null},null,2),{flag:'wx',mode:0o600});} catch(error) {if(error.code!=='EEXIST')throw error;}
+  if (routines[0]?.enabled) await api('routines/'+routines[0].id,{enabled:false},'PATCH');
+  const cfg=await api('config');
+  const profile=saman.browserProfile || `bot-${saman.id}`;
+  if (!(cfg.browserProfiles ?? []).some(item=>item.id===profile)) {
+    if (saman.browserProfile) throw new Error('Existing shared browser profile is missing.');
+    await api('config',{browserProfiles:[...(cfg.browserProfiles ?? []),{id:profile,name:'SmartTechnology'}]},'PATCH');
+  }
+  template.defaults.model=`${saman.modelSelection.instanceId}/${saman.modelSelection.model}`;
+  if (saman.modelSelection.effort) template.defaults.effort=saman.modelSelection.effort;
+  for (const entry of template.bots) {
+    entry.cwd=folder;entry.browser={enabled:true,profile};
+    for (const skill of entry.skills) skill.file=fileURLToPath(new URL(skill.file,import.meta.url));
+  }
+  const manifest=join(folder,'source-checks/specialist-team-applied.json');
+  writeFileSync(manifest,JSON.stringify(template,null,2),{mode:0o600});
+  const apply=spawnSync(process.execPath,['--experimental-strip-types','server/openmausbot.ts','team','apply',manifest,'--url',url,'--json'],{cwd:root,encoding:'utf8',timeout:90000});
+  if (apply.status!==0) throw new Error(`Specialist setup stopped: ${(apply.stderr || apply.stdout).slice(0,1800)}`);
+  const after=(await api('bots?messages=0')).bots;
+  const workers={publisher:after.find(bot=>bot.name==='Azad' && bot.section==='SmartTechnology').id,customer_care:after.find(bot=>bot.name==='Narin' && bot.section==='SmartTechnology').id};
+  for (const entry of template.bots) {
+    const bot=after.find(item=>item.name===entry.name && item.section==='SmartTechnology');
+    await api('bots/'+bot.id,{mcpServers:entry.name==='Narin' ? [] : ['metricool'],composio:false,helperModel:false,memoryUpkeep:false,cacheKeepWarm:false,notifications:false,outbound:{policy:'allow'}},'PATCH');
+  }
+  const updated=(await api('bots?messages=0')).bots;
+  for (const bot of before.filter(bot=>!template.bots.some(entry=>entry.name===bot.name))) assert.deepEqual(protectedProfile(updated.find(row=>row.id===bot.id)),protectedProfile(bot),`Protected employee changed: ${bot.name}`);
+  const shared=cfg.browserProfiles?.find(item=>item.id===profile);
+  const browserSession=shared?.partitionId || profile;
+  workflow.specialists={...workflow.specialists,manager:saman.id,workers,browser_profile:profile,browser_session:browserSession,state_folder:folder,merchandising_skill:fileURLToPath(new URL('./product-merchandising/SKILL.md',import.meta.url)),inbox_mode:inboxMode,instant_inbox_trigger:'unavailable_in_current_metricool_connector',native_worker:'deferred',setup_status:activate ? 'enabled_after_acceptance' : 'configured_pending_acceptance'};
+  writeFileSync(workflowPath,JSON.stringify(workflow,null,2)+'\n',{mode:0o600});
+  const body={name:routineName,botId:saman.id,target:'bot',runOn:'maus',enabled:activate,schedule:{type:'cron',expression:'0 9 * * *',timeZone:'Asia/Baghdad'},runOnStartup:true,overlap:'skip',continuity:false,durationMinutes:0,timeoutMinutes:null,prompt:specialistDailyPrompt(folder,workers,inboxMode)};
+  if(routines[0]?.modelSelection)body.modelSelection=routines[0].modelSelection;
+  const result=routines[0] ? await api('routines/'+routines[0].id,body,'PATCH') : await api('routines',body);
+  return {manager:saman.id,workers,browser_profile:profile,browser_session:browserSession,routine:result.routine.id,enabled:activate,inbox_mode:inboxMode,existing_employees_preserved:true};
+}
+
+if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
+  const value=name=>process.argv[process.argv.indexOf(name)+1];
+  if(!process.argv.includes('--url') || !process.argv.includes('--state'))throw new Error('Use --url and --state.');
+  console.log(JSON.stringify(await configureSpecialists(value('--url'),value('--state'),{activate:process.argv.includes('--activate'),inboxMode:process.argv.includes('--inbox-daily') ? 'daily' : 'pending'})));
+}

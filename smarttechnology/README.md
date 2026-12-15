@@ -366,3 +366,45 @@ SAMAN TEST conversations and their orders/replies are excluded from commercial e
 For the fresh-context product-answer acceptance, `owner_test_only` temporarily permits only the exact approved owner conversation after its channel pilot has passed. All other customer threads remain blocked until the mode is explicitly switched to `reply_verified`.
 
 Use `daily_products.py quote --state FOLDER --product KNOWN_PRODUCT_ID` for buyer price questions. It refreshes exactly that saved supplier offer, checks stock/evidence/pricing holds and returns only approved selling-price details and product facts. It omits supplier costs and never sends or publishes. Failed refreshes cannot reuse an old quote.
+
+## Specialized SmartTechnology team
+
+For an existing configured Saman, use the additive specialist installer instead
+of reapplying the original one-person team:
+
+```sh
+node --experimental-strip-types smarttechnology/specialists.mjs --url http://127.0.0.1:18879 --state "$HOME/Library/Application Support/SmartTechnology/Saman"
+```
+
+This creates Azad (Publisher) and Narin (Customer Care), makes Saman the team and
+creative lead, and preserves LEAD employees, business rules and all ledgers.
+All three retain Saman's model. A named shared profile points to the exact
+existing `bot-<Saman id>` browser session; no cookies or storage are copied.
+Existing shared-profile settings are reused. The runtime's browser resource
+lock and sequential handoffs prevent the workers competing for the same page.
+Saman retains preparation/creative work and delegates customer care and publishing;
+he no longer has Metricool write tools. Narin has no Metricool connection.
+Their skills and the team manifest are versioned here; private business state and
+setup/acceptance receipts stay outside Git in the configured folder.
+
+Installation pauses only Saman's existing routine while acceptance is pending;
+it creates no polling loop and makes no external send. Test Azad's live account,
+quota and intent read-back; test Narin's actual inbox coverage, an already-answered
+owner thread, and safe draft handling without resending; then verify Saman hands
+work to the correct employee and reads the evidence. Record the acceptance in
+`workflow.specialists.acceptance` with `passed`, exact `workers`, `model`,
+`browser_profile` and `evidence_path`. Activation refuses a missing or mismatched
+receipt. Owner-approved daily inbox scanning can then use:
+
+```sh
+node --experimental-strip-types smarttechnology/specialists.mjs --url http://127.0.0.1:18879 --state "$HOME/Library/Application Support/SmartTechnology/Saman" --activate --inbox-daily
+```
+
+The existing 09:00 Baghdad/startup routine is retained. Metricool currently
+exposes publishing/analytics tools, not an incoming-message event. Without
+`--inbox-daily`, Narin's automatic cadence remains pending; this is not an instant
+inbox trigger. No new hourly AI health checks are installed. Instagram/comments
+stay draft-only until their own pilots pass. Existing uncertain messages/posts,
+paired-feed quota pacing and source/price checks remain mandatory. A separate
+Stories/Marketplace employee is deferred; a Page's Marketplace ineligibility is
+not bypassed by this setup.
