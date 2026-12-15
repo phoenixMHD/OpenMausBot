@@ -343,6 +343,11 @@ class DailyProductsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'stock'):
             daily.quote(self.state, 'sku1', NOW, collector=lambda *a, **k: {'observed_products': 1})
 
+    def test_opt_out_without_a_product_enquiry_does_not_inflate_the_funnel(self):
+        daily.record_sale(self.state, 'enquiry', self.enquiry(text='Do not message me',
+            product_id=None, stage='closed', next_action='No further contact', draft=None), NOW)
+        self.assertEqual(daily.plan(self.state, NOW)['sales_summary']['product_enquiries'], 0)
+
     def test_uncertain_missing_remote_post_is_not_assumed_failed_or_free(self):
         first = daily.reserve(self.state, self.package, NOW)
         daily.reconcile(self.state, {'posts': []}, NOW)

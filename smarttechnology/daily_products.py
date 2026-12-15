@@ -324,7 +324,10 @@ def sales_summary(sales):
     enquiries = [r for r in sales.get('enquiries', []) if not r.get('is_test')]
     orders = [r for r in sales.get('orders', []) if not r.get('is_test')]
     stages = Counter(row.get('stage', 'legacy_unverified') for row in enquiries)
-    return {'product_enquiries': sum(stages[key] for key in ['new', 'qualified', 'quoted', 'closed']),
+    active = {'new', 'qualified', 'quoted'}
+    return {'product_enquiries': sum(r.get('stage') in active or (r.get('stage') == 'closed'
+        and (r.get('product_id') is not None or any(h.get('details', {}).get('stage') in active
+             for h in r.get('history', [])))) for r in enquiries),
         'qualified': stages['qualified'], 'quoted': stages['quoted'], 'stages': dict(stages),
         'confirmed_orders': sum(row.get('confirmed_by') == 'owner' and row.get('status') != 'cancelled' for row in orders),
         'paid_orders': sum(row.get('confirmed_by') == 'owner' and row.get('status') in {'paid', 'fulfilled'} for row in orders),
