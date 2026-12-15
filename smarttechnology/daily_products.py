@@ -135,9 +135,16 @@ def save_inbox_report(state, report, now):
             raise ValueError(f'{channel}: record actual channel coverage')
         if not isinstance(row.get('visible_rows'), list) or not row.get('evidence'):
             raise ValueError(f'{channel}: visible rows and evidence are required')
+        list_text = row.get('list_text', '')
+        if row['status'] == 'checked' and (not isinstance(list_text, str) or not list_text.strip()):
+            raise ValueError(f'{channel}: checked coverage requires the observed list_text')
+        if 'Assign this conversation' in list_text:
+            raise ValueError(f'{channel}: exclude selected conversation history from list_text')
         for entry in row['visible_rows']:
             if not isinstance(entry, dict) or not all(key in entry for key in ['participant', 'preview', 'latest', 'classification']):
                 raise ValueError(f'{channel}: each row needs participant, preview, latest and classification')
+            if row['status'] == 'checked' and (not isinstance(entry['participant'], str) or not entry['participant'].strip() or entry['participant'] not in list_text):
+                raise ValueError(f'{channel}: participant is outside the observed list')
     counts = report.get('counts', {})
     for key in ['relevant_enquiries', 'drafts', 'sent']:
         if key not in counts or (counts[key] is not None and (type(counts[key]) is not int or counts[key] < 0)):

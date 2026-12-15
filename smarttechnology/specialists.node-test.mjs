@@ -67,6 +67,7 @@ test('specialist setup preserves the saved session, business rules, other staff 
     assert.equal(extra.prompt,customerCarePrompt(folder));
     assert.match(extra.prompt,/BOTH Messenger and Instagram/);
     assert.match(extra.prompt,/inbox-report --state/);
+    assert.match(extra.prompt,/agent_browser_eval.*list_text:t.slice/);
     assert.match(extra.prompt,/relevant_enquiries.*drafts and sent/);
     assert.match(extra.prompt,/same rows persist across channels/);
     assert.match(extra.prompt,/after "Assign this conversation" belong to the open conversation history, NEVER to visible_rows/);

@@ -441,3 +441,8 @@ nullable counts before atomically replacing `inbox-check.json` and reading it ba
 It never records an enquiry or sends a reply. Failed validation preserves the last
 report. After a native channel switch, re-observe the list before attributing rows;
 sidebar and selected-conversation text are not the selected channel's list.
+
+Checked inbox coverage includes the exact `list_text` returned by the scoped
+rendered-text read, ending before `Assign this conversation`. The report helper
+rejects names absent from that list and rejects conversation-history text. This
+prevents an open conversation's historical senders becoming invented inbox rows.
