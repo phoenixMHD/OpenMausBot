@@ -421,3 +421,9 @@ Azad saves observed quota/connection evidence using the existing daily helper
 wrong/stale business evidence without overwriting the last saved snapshot. It does
 not establish the truth of observations: live account/Calendar checks are still
 required. Unknown quota remains null and publication stays held.
+
+Native identity verification may record `inbox.verified_identity` with the selected
+Page/asset and parent business/portfolio IDs, their separate displayed names, linked
+Instagram account, observation time and evidence path/hash. This is observed metadata,
+not a change to the Meta account. Workers compare selected IDs and Page evidence;
+a parent portfolio name need not equal the Page brand. Changed IDs remain held.
