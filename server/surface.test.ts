@@ -481,6 +481,20 @@ describe("surfacePrompt", () => {
   });
 });
 
+it("keeps native workspace files available without mounting a desktop", () => {
+  const thisComputer = { bot: "Scout", platform: "darwin" as const };
+  for (const browser of [true, false]) {
+    const native = surfacePrompt({ computer: null, browser }, { thisComputer, ownShell: true });
+    expect(native).not.toContain("To use files on this computer, switch");
+    expect(native).toContain("Your native shell and file tools can work in your configured workspace without mounting a desktop.");
+    expect(surfacePrompt({ computer: null, browser }, { thisComputer })).toContain("To use files on this computer, switch");
+  }
+  for (const computer of ["vm", "cloud"] as const) {
+    expect(surfacePrompt({ computer, browser: true }, { thisComputer, ownShell: true })).toContain("To use files on this computer, switch");
+  }
+  expect(surfacePrompt({ computer: null, browser: true }, { thisComputer, ownShell: true, cloudHome: true })).not.toContain("configured workspace without mounting a desktop");
+});
+
 describe("surface parsing", () => {
   it("accepts only the four surfaces off the wire", () => {
     expect(parseSurface("browser")).toBe("browser");
