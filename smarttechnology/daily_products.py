@@ -126,6 +126,25 @@ def product_hold(row, workflow, now):
     return None
 
 
+def quote(state, product_id, now=None, collector=collect):
+    products = load(state / 'products.json', {'products': {}})['products']
+    if product_id not in products:
+        raise ValueError('Choose a known product ID from the daily plan')
+    refreshed = collector(state, 1, refresh_url=products[product_id]['source_observation']['url'])
+    if refreshed.get('observed_products') != 1:
+        raise ValueError('The source refresh failed; do not quote the saved price')
+    row = load(state / 'products.json')['products'][product_id]
+    workflow = load(state / 'workflow.json', {})
+    hold = product_hold(row, workflow, now or datetime.now(timezone.utc))
+    if hold:
+        raise ValueError(hold)
+    obs = row['source_observation']
+    return {'product_id': product_id, 'title': obs.get('title'), 'source_url': obs['url'],
+        'source_observed_at': obs['observed_at'], 'source_fingerprint': source_fingerprint(obs),
+        'condition': obs['condition'], 'availability': obs['availability'],
+        'specifications': obs.get('specifications', {}), 'sale_price': sale_price(obs, workflow)}
+
+
 def record_sale(state, kind, event, now):
     if kind not in {'enquiry', 'order'} or not isinstance(event, dict):
         raise ValueError('Use an enquiry or owner-confirmed order event')
@@ -494,15 +513,18 @@ def reconcile(state, snapshot, now):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['prepare', 'plan', 'reserve', 'result', 'reconcile', 'record-enquiry', 'record-order', 'reserve-reply', 'reply-result'])
+    parser.add_argument('action', choices=['prepare', 'plan', 'reserve', 'result', 'reconcile', 'record-enquiry', 'record-order', 'reserve-reply', 'reply-result', 'quote'])
     parser.add_argument('--state', type=Path, required=True)
     parser.add_argument('--input', type=Path)
     parser.add_argument('--intent')
+    parser.add_argument('--product', help='Known product ID to refresh and quote')
     parser.add_argument('--pilot', action='store_true', help='Consume a separately saved one-use owner pilot authorization')
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
     value = load(args.input) if args.input else None
-    if args.action in {'reserve-reply', 'reply-result'}:
+    if args.action == 'quote':
+        result = quote(args.state, args.product)
+    elif args.action in {'reserve-reply', 'reply-result'}:
         if value is None:
             parser.error('Reply operations require --input and native evidence')
         result = (reserve_reply(args.state, value, now, pilot=args.pilot) if args.action == 'reserve-reply'

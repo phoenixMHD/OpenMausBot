@@ -324,6 +324,25 @@ class DailyProductsTests(unittest.TestCase):
                     daily.reserve_reply(self.state, {'enquiry_id': row['id'],
                         'inbound_fingerprint': row['inbound_fingerprint'], 'text': row['draft']}, NOW, pilot=True)
 
+    def test_quote_refreshes_exact_product_and_returns_no_supplier_cost(self):
+        def refreshed(state, count, refresh_url):
+            self.assertEqual(count, 1)
+            self.assertEqual(refresh_url, self.product['source_observation']['url'])
+            self.product['source_observation']['selected_source_price']['amount'] = '100000'
+            self.save()
+            return {'observed_products': 1}
+        quote = daily.quote(self.state, 'sku1', NOW, collector=refreshed)
+        self.assertEqual(quote['sale_price']['amount'], '120000')
+        self.assertEqual(quote['source_fingerprint'], daily.source_fingerprint(self.product['source_observation']))
+        self.assertNotIn('supplier_cost', quote)
+        self.assertNotIn('selected_source_price', quote)
+        with self.assertRaisesRegex(ValueError, 'refresh'):
+            daily.quote(self.state, 'sku1', NOW, collector=lambda *a, **k: {'observed_products': 0})
+        self.product['source_observation']['availability'] = 'out_of_stock'
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'stock'):
+            daily.quote(self.state, 'sku1', NOW, collector=lambda *a, **k: {'observed_products': 1})
+
     def test_uncertain_missing_remote_post_is_not_assumed_failed_or_free(self):
         first = daily.reserve(self.state, self.package, NOW)
         daily.reconcile(self.state, {'posts': []}, NOW)

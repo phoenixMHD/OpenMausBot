@@ -364,3 +364,5 @@ Direct-message replies require an incoming timestamp within 24 hours and fresh l
 SAMAN TEST conversations and their orders/replies are excluded from commercial enquiry/order counts and product-demand ranking; the report lists test enquiries separately.
 
 For the fresh-context product-answer acceptance, `owner_test_only` temporarily permits only the exact approved owner conversation after its channel pilot has passed. All other customer threads remain blocked until the mode is explicitly switched to `reply_verified`.
+
+Use `daily_products.py quote --state FOLDER --product KNOWN_PRODUCT_ID` for buyer price questions. It refreshes exactly that saved supplier offer, checks stock/evidence/pricing holds and returns only approved selling-price details and product facts. It omits supplier costs and never sends or publishes. Failed refreshes cannot reuse an old quote.
