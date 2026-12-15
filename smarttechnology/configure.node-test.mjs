@@ -24,6 +24,8 @@ test('Saman has one independent team, bounded publishing tools and the product w
   const prompt = dailyPrompt('/fixture', '/repo/daily_products.py');
   assert.ok(prompt.length < 10000, 'Daily instructions should reference the detailed skill instead of duplicating it');
   assert.match(prompt, /A blank Metricool page never blocks opening the Meta inbox/);
+  assert.match(prompt, /planner\/calendar\?blogId=/);
+  assert.match(prompt, /Inspect All messages and its conversation list/);
   assert.match(prompt, /MANDATORY INDEPENDENT LANES/);
   assert.match(prompt, /agent_browser_get_text with selector body/);
   assert.match(prompt, /daily-run-result.json/);
