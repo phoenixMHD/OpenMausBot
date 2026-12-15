@@ -43,6 +43,8 @@ test('specialist setup preserves the saved session, business rules, other staff 
     assert.equal(publisher.browserProfile,chief.browserProfile);
     assert.equal(care.browserProfile,chief.browserProfile);
     assert.ok(publisher.soul.includes(join(folder,'workflow.json')));
+    assert.match(publisher.soul,/employee_context.py.*--role publisher/);
+    assert.match(care.soul,/employee_context.py.*--role customer_care/);
     assert.ok(care.soul.includes(join(folder,'workflow.json')));
     assert.deepEqual(publisher.modelSelection,chief.modelSelection);
     assert.deepEqual(care.modelSelection,chief.modelSelection);

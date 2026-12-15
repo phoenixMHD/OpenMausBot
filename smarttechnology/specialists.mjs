@@ -63,7 +63,8 @@ export async function configureSpecialists(url, folder, { activate = false, inbo
   if (saman.modelSelection.effort) template.defaults.effort=saman.modelSelection.effort;
   for (const entry of template.bots) {
     entry.cwd=folder;entry.browser={enabled:true,profile};
-    entry.soul+=` Your business state is exactly ${join(folder,'workflow.json')}; read that absolute file first. The process currentWorkingFolder/configuredProjectFolder is ${folder}. sharedBotFolder contains installed skills, not the business database. Never search the skills/private workspace for workflow.json or claim it is missing without reading the exact business path above. Save business reports in ${folder}.`;
+    const role=entry.name==='Saman' ? 'manager' : entry.name==='Azad' ? 'publisher' : 'customer_care';
+    entry.soul+=` Business settings live at ${join(folder,'workflow.json')}. Start by running python3 "${join(root,'smarttechnology/employee_context.py')}" --state "${folder}" --role ${role}. This compact context supplies exact helper paths, configured brand/account and prior job ids. Then perform your scoped live checks. Do not cat the whole accumulated ledger, helper source or workflow: query only the fields needed. Execute the absolute daily_helper path from the context, never guess a local daily_products.py. sharedBotFolder contains skills, not business state; the configured project/current working folder is ${folder}. Save reports there. A guessed missing filename does not block independent live browser/MCP checks.`;
     for (const skill of entry.skills) skill.file=fileURLToPath(new URL(skill.file,import.meta.url));
   }
   const manifest=join(folder,'source-checks/specialist-team-applied.json');

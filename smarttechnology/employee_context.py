@@ -1,0 +1,42 @@
+import argparse
+import json
+from pathlib import Path
+
+
+def employee_context(state, role):
+    state = Path(state).resolve()
+    workflow = json.loads((state / 'workflow.json').read_text())
+    def saved(name, default):
+        path = state / name
+        return json.loads(path.read_text()) if path.exists() else default
+    ledger = saved('daily-ledger.json', {'intents': []})
+    products = saved('products.json', {'products': []})
+    report = saved('daily-report.json', {})
+    items = products.get('products', []) if isinstance(products, dict) else products
+    if isinstance(items, dict):
+        items = list(items.values())
+    result = {
+        'role': role, 'state_folder': str(state),
+        'workflow_path': str(state / 'workflow.json'),
+        'daily_helper': workflow['daily']['script'],
+        'helper_usage': 'python3 DAILY_HELPER plan --state STATE_FOLDER; quote additionally requires --product SAVED_ID',
+        'brand': workflow.get('metricool_brand'),
+        'platforms': workflow.get('platforms'),
+        'inbox': workflow.get('inbox'),
+        'specialists': workflow.get('specialists'),
+        'report': {key: report.get(key) for key in ['date', 'allowance_today', 'holds', 'source_check']},
+        'products': [{'id': item.get('id'), 'title': item.get('source_observation', item).get('title'), 'sku': item.get('source_observation', item).get('sku'), 'hold': item.get('hold')} for item in items],
+        'intents': [{key: item.get(key) for key in ['id', 'product_id', 'network', 'status', 'native_url']} for item in ledger.get('intents', [])],
+        'policy': 'Use existing helpers for every live gate/reservation. No uncertain or failed write retries. This summary is not fresh source, account or quota verification.'
+    }
+    if role == 'publisher':
+        result.pop('inbox')
+    return result
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--state', required=True, type=Path)
+    parser.add_argument('--role', required=True, choices=['manager', 'publisher', 'customer_care'])
+    args = parser.parse_args()
+    print(json.dumps(employee_context(args.state, args.role), ensure_ascii=False, indent=2))
