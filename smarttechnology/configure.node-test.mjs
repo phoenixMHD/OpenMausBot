@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { renderReel } from './render-reel.mjs';
 import { configure, metricoolUrl, isolationRule } from './configure.mjs';
+import { dailyPrompt } from './daily-routine.mjs';
 import { loadTeamFile } from '../server/headless/team-file.ts';
 import { launchVerificationServer } from '../scripts/control-omb.ts';
 
@@ -20,6 +21,11 @@ test('Saman has one independent team, bounded publishing tools and the product w
   assert.match(bot.skills[0].text, /uncertain publication/);
   assert.match(bot.skills[0].text, /cannot be used by scheduled routines/);
   assert.match(bot.skills[0].text, /render-poster/);
+  const prompt = dailyPrompt('/fixture', '/repo/daily_products.py');
+  assert.match(prompt, /MANDATORY INDEPENDENT LANES/);
+  assert.match(prompt, /agent_browser_get_text with selector body/);
+  assert.match(prompt, /daily-run-result.json/);
+  assert.match(prompt, /A feed quota hold never blocks the inbox or native-route checks/);
 });
 
 test('installation is additive and idempotent on the real disposable server', { timeout: 120000 }, async () => {
