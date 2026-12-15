@@ -69,6 +69,7 @@ test('specialist setup preserves the saved session, business rules, other staff 
     assert.match(extra.prompt,/inbox-report --state/);
     assert.match(extra.prompt,/relevant_enquiries.*drafts and sent/);
     assert.match(extra.prompt,/same rows persist across channels/);
+    assert.match(extra.prompt,/after "Assign this conversation" belong to the open conversation history, NEVER to visible_rows/);
     assert.match(extra.prompt,/do not finish after the owner/);
     assert.match(scans.find(row=>row.botId===saman.id).prompt,/Narin/);
     assert.ok((await api('routines')).routines.every(row=>!row.enabled));
