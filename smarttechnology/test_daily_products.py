@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -46,6 +48,37 @@ class DailyProductsTests(unittest.TestCase):
     def save(self):
         for name, obj in [('workflow', self.workflow), ('products', {'products': {'sku1': self.product}}), ('metricool', self.snapshot)]:
             (self.state / (name + '.json')).write_text(json.dumps(obj))
+
+    def test_inbox_report_saves_json_null_and_multilingual_text_without_touching_sends(self):
+        report = {'observed_at': STAMP, 'coverage': {
+            channel: {'status': 'checked', 'visible_rows': [
+                {'participant': 'Test customer', 'preview': 'بە چەند', 'latest': 'Today', 'classification': 'unknown'}
+            ], 'evidence': 'fixture visible list'} for channel in ['messenger', 'instagram']},
+            'counts': {'relevant_enquiries': None, 'drafts': 0, 'sent': 0},
+            'unknowns': ['Unread context not classified'], 'holds': []}
+        before = {p.name: p.read_bytes() for p in self.state.iterdir() if p.is_file()}
+        self.assertEqual(daily.save_inbox_report(self.state, report, NOW), report)
+        self.assertEqual(json.loads((self.state / 'inbox-check.json').read_text()), report)
+        for name, value in before.items():
+            self.assertEqual((self.state / name).read_bytes(), value)
+        for invalid in [{**report, 'observed_at': '2020-01-01T00:00:00+00:00'},
+                        {**report, 'coverage': {'messenger': report['coverage']['messenger']}},
+                        {**report, 'counts': {'relevant_enquiries': None, 'drafts': False, 'sent': 0}}]:
+            with self.assertRaises(ValueError):
+                daily.save_inbox_report(self.state, invalid, NOW)
+            self.assertEqual(json.loads((self.state / 'inbox-check.json').read_text()), report)
+
+    def test_inbox_report_cli_reads_json_instead_of_executing_it_as_python(self):
+        report = {'observed_at': datetime.now(timezone.utc).isoformat(),
+            'coverage': {channel: {'status': 'unattempted', 'visible_rows': [], 'evidence': 'fixture: not opened'}
+                         for channel in ['messenger', 'instagram']},
+            'counts': {'relevant_enquiries': None, 'drafts': 0, 'sent': 0}, 'identity_verified': False}
+        source = self.state / 'input.json'
+        source.write_text(json.dumps(report))
+        result = subprocess.run([sys.executable, str(Path(daily.__file__)), 'inbox-report',
+            '--state', str(self.state), '--input', str(source)], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(result.stdout), report)
+        self.assertEqual(json.loads((self.state / 'inbox-check.json').read_text()), report)
 
     def test_snapshot_writer_rejects_wrong_keys_without_overwriting_working_evidence(self):
         before = (self.state / 'metricool.json').read_bytes()

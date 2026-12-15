@@ -434,3 +434,10 @@ coverage; an unopened channel is unfinished, while a real platform failure stays
 explicitly blocked with unknown counts. Old threads need not be reopened merely
 to classify a dated preview. After a gateway DNS outage, preserve the failed run
 and check connectivity before a controlled retry; never replay an uncertain send.
+
+Narin writes report data as JSON, then uses `daily_products.py inbox-report --state
+STATE --input REPORT.json`. The helper validates current two-channel coverage and
+nullable counts before atomically replacing `inbox-check.json` and reading it back.
+It never records an enquiry or sends a reply. Failed validation preserves the last
+report. After a native channel switch, re-observe the list before attributing rows;
+sidebar and selected-conversation text are not the selected channel's list.

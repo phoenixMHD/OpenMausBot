@@ -66,6 +66,8 @@ test('specialist setup preserves the saved session, business rules, other staff 
     assert.equal(extra.enabled,false);
     assert.equal(extra.prompt,customerCarePrompt(folder));
     assert.match(extra.prompt,/BOTH Messenger and Instagram/);
+    assert.match(extra.prompt,/inbox-report --state/);
+    assert.match(extra.prompt,/same rows persist across channels/);
     assert.match(extra.prompt,/do not finish after the owner/);
     assert.match(scans.find(row=>row.botId===saman.id).prompt,/Narin/);
     assert.ok((await api('routines')).routines.every(row=>!row.enabled));

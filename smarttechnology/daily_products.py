@@ -125,6 +125,30 @@ def save_snapshot(state, snapshot, now):
     return saved
 
 
+def save_inbox_report(state, report, now):
+    if not isinstance(report, dict) or not recent(report.get('observed_at'), now, 30):
+        raise ValueError('Inbox report requires a current observation')
+    coverage = report.get('coverage', {})
+    for channel in ['messenger', 'instagram']:
+        row = coverage.get(channel, {})
+        if row.get('status') not in {'checked', 'blocked', 'unattempted'}:
+            raise ValueError(f'{channel}: record actual channel coverage')
+        if not isinstance(row.get('visible_rows'), list) or not row.get('evidence'):
+            raise ValueError(f'{channel}: visible rows and evidence are required')
+        for entry in row['visible_rows']:
+            if not isinstance(entry, dict) or not all(key in entry for key in ['participant', 'preview', 'latest', 'classification']):
+                raise ValueError(f'{channel}: each row needs participant, preview, latest and classification')
+    counts = report.get('counts', {})
+    for key in ['relevant_enquiries', 'drafts', 'sent']:
+        if key not in counts or (counts[key] is not None and (type(counts[key]) is not int or counts[key] < 0)):
+            raise ValueError(f'{key}: use a nonnegative count or null when unknown')
+    if any(coverage[channel]['status'] != 'checked' for channel in ['messenger', 'instagram']) and counts['relevant_enquiries'] is not None:
+        raise ValueError('Incomplete coverage requires unknown relevant enquiries')
+    with locked(state):
+        atomic_json(state / 'inbox-check.json', report)
+    return load(state / 'inbox-check.json')
+
+
 def allowance(snapshot, ledger, now):
     local = now.astimezone(ZoneInfo('Asia/Baghdad'))
     month = local.strftime('%Y-%m')
@@ -545,7 +569,7 @@ def reconcile(state, snapshot, now):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['prepare', 'plan', 'reserve', 'result', 'reconcile', 'record-enquiry', 'record-order', 'reserve-reply', 'reply-result', 'quote', 'snapshot'])
+    parser.add_argument('action', choices=['prepare', 'plan', 'reserve', 'result', 'reconcile', 'record-enquiry', 'record-order', 'reserve-reply', 'reply-result', 'quote', 'snapshot', 'inbox-report'])
     parser.add_argument('--state', type=Path, required=True)
     parser.add_argument('--input', type=Path)
     parser.add_argument('--intent')
@@ -554,7 +578,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
     value = load(args.input) if args.input else None
-    if args.action == 'snapshot':
+    if args.action == 'inbox-report':
+        result = save_inbox_report(args.state, value, now)
+    elif args.action == 'snapshot':
         result = save_snapshot(args.state, value, now)
     elif args.action == 'quote':
         result = quote(args.state, args.product)
