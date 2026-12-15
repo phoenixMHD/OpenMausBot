@@ -46,6 +46,7 @@ test('installation is additive and idempotent on the real disposable server', { 
     const settingsPath = join(folder, 'work/workflow.json');
     const ownerSettings = JSON.parse(readFileSync(settingsPath, 'utf8'));
     ownerSettings.owner_note = 'Preserve this business decision';
+    ownerSettings.inbox = { enabled: true, mode: 'capture_and_draft', asset_id: 'fixture-page', owner_note: 'Keep the approved inbox' };
     ownerSettings.audio_selection.policy = 'prefer_recent_evidenced_commercial_trends';
     ownerSettings.audio_selection.fallback = 'explicitly_labelled_licensed_stock';
     ownerSettings.audio_selection.owner_note = 'Preserve audio source decisions';
@@ -61,6 +62,8 @@ test('installation is additive and idempotent on the real disposable server', { 
     assert.equal(routines.routines[0].runOnStartup, true);
     assert.equal(routines.routines[0].enabled, true);
     assert.equal(routines.routines[0].timeoutMinutes, undefined);
+    assert.match(routines.routines[0].prompt, /capture_and_draft/);
+    assert.match(routines.routines[0].prompt, /ranked products/);
     assert.equal(routines.routines[0].continuity ?? false, false);
     assert.equal(routines.routines[0].schedule.timeZone, 'Asia/Baghdad');
     assert.match(routines.routines[0].prompt, /NEVER schedule without a successful saved reservation/);
@@ -88,6 +91,9 @@ test('installation is additive and idempotent on the real disposable server', { 
     assert.equal(workflow.pricing.status, 'awaiting_exact_markup_and_delivery_rules');
     assert.equal(workflow.image_preparer.image_api_calls, 0);
     assert.equal(workflow.renderer.storyboard_supported, true);
+    assert.equal(workflow.inbox.enabled, true);
+    assert.equal(workflow.inbox.asset_id, 'fixture-page');
+    assert.equal(workflow.inbox.owner_note, 'Keep the approved inbox');
     assert.equal(workflow.motion_renderer.video_api_calls, 0);
     assert.ok(workflow.motion_renderer.script.endsWith('/smarttechnology/render-motion.mjs'));
     assert.ok(workflow.video_reviewer.script.endsWith('/smarttechnology/review-video.mjs'));

@@ -80,5 +80,12 @@
         "scope": "verify_current_commercial_social_video_license"
       }
     ]
+  },
+  "inbox": {
+    "enabled": false,
+    "mode": "capture_and_draft",
+    "asset_id": null,
+    "business_id": null,
+    "url": null
   }
 }

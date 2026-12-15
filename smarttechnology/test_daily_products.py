@@ -21,6 +21,7 @@ class DailyProductsTests(unittest.TestCase):
             'asset_reuse_permission': {'status': 'owner_confirmed'},
             'pricing': {'automation_rules': [{'currency': 'IQD', 'min_source_price': '100000',
                 'markup_percent': '20', 'delivery_included': True, 'owner_approved': True}]},
+            'inbox': {'enabled': True, 'asset_id': '123', 'business_id': '456'},
             'daily': {'enabled': True, 'channel_pilots': {'facebook': {'passed': True, 'native_url': 'https://facebook.com/123/posts/456'}}},
         }
         self.product = {'id': 'sku1', 'source_observation': {
@@ -174,6 +175,148 @@ class DailyProductsTests(unittest.TestCase):
         report = daily.plan(self.state, datetime(2027, 1, 31, 9, tzinfo=timezone.utc))
         self.assertEqual(report['allowance_today'], 20)
         self.assertEqual(len(daily.read_ledger(self.state)['intents']), 1)
+
+    def test_product_queue_prefers_in_stock_unposted_and_affordable_without_guessing_profit(self):
+        cheaper = json.loads(json.dumps(self.product))
+        cheaper['id'] = 'affordable'
+        cheaper['source_observation'].update(sku='SKU-2', selected_source_price={'amount': '100000', 'currency': 'IQD'})
+        sold_out = json.loads(json.dumps(cheaper))
+        sold_out['id'] = 'soldout'
+        sold_out['source_observation'].update(sku='SKU-3', availability='out_of_stock')
+        daily.atomic_json(self.state / 'products.json', {'products': {r['id']: r for r in [self.product, cheaper, sold_out]}})
+        report = daily.plan(self.state, NOW)
+        self.assertEqual(report['products'][0]['id'], 'affordable')
+        self.assertEqual(report['products'][0]['commercials']['markup_amount'], '20000')
+        self.assertIsNone(report['products'][0]['commercials']['net_profit'])
+        self.assertIsNotNone(report['products'][-1]['hold'])
+        daily.atomic_json(self.state / 'daily-ledger.json', {'schema_version': 1, 'intents': [
+            {'id': 'used', 'product_id': 'affordable', 'sku': 'SKU-2', 'network': 'facebook', 'status': 'uncertain'}]})
+        self.workflow['platforms'] = ['facebook']
+        self.save_workflow()
+        self.assertEqual(daily.plan(self.state, NOW)['products'][0]['id'], 'sku1')
+
+    def save_workflow(self):
+        daily.atomic_json(self.state / 'workflow.json', self.workflow)
+
+    def enquiry(self, **changes):
+        proof = self.state / 'inbox-proof.json'
+        proof.write_text('Observed test inbox evidence')
+        return {'direction': 'inbound', 'channel': 'facebook', 'thread_id': 'thread1', 'message_at': STAMP,
+            'text': 'How much is this laptop?', 'observed_at': STAMP,
+            'source_url': 'https://business.facebook.com/latest/inbox/messenger?asset_id=123&selected_item_id=thread1',
+            'product_id': 'sku1', 'stage': 'new', 'next_action': 'Ask intended use',
+            'evidence_path': str(proof), 'evidence_sha256': daily.sha256(proof), **changes}
+
+    def test_enquiry_is_idempotent_preserves_legacy_data_and_links_only_real_products(self):
+        daily.atomic_json(self.state / 'sales.json', {'status': 'unknown_until_owner_confirmed',
+            'owner_note': 'preserve', 'enquiries': [], 'orders': []})
+        event = self.enquiry()
+        first = daily.record_sale(self.state, 'enquiry', event, NOW)
+        again = daily.record_sale(self.state, 'enquiry', event, NOW)
+        self.assertEqual(first, again)
+        self.assertEqual(len(daily.load(self.state / 'sales.json')['enquiries']), 1)
+        self.assertEqual(daily.load(self.state / 'sales.json')['owner_note'], 'preserve')
+        with self.assertRaisesRegex(ValueError, 'product'):
+            daily.record_sale(self.state, 'enquiry', self.enquiry(product_id='invented'), NOW)
+        with self.assertRaisesRegex(ValueError, 'evidence'):
+            daily.record_sale(self.state, 'enquiry', self.enquiry(evidence_sha256='changed'), NOW)
+        with self.assertRaisesRegex(ValueError, 'source'):
+            daily.record_sale(self.state, 'enquiry', self.enquiry(source_url='https://evil.test/inbox'), NOW)
+        with self.assertRaisesRegex(ValueError, 'incoming'):
+            daily.record_sale(self.state, 'enquiry', self.enquiry(direction='outbound'), NOW)
+        with self.assertRaisesRegex(ValueError, 'source'):
+            daily.record_sale(self.state, 'enquiry', self.enquiry(source_url='https://business.facebook.com/latest/inbox/messenger?asset_id=999'), NOW)
+        updated = daily.record_sale(self.state, 'enquiry', self.enquiry(text='My budget is 150000 IQD',
+            stage='qualified', next_action='Recommend verified product'), NOW)
+        self.assertEqual(len(updated['history']), 2)
+        self.assertEqual(updated['stage'], 'qualified')
+        self.assertEqual(daily.plan(self.state, NOW)['sales_summary']['qualified'], 1)
+
+    def test_unrelated_messages_are_not_product_leads_and_drafts_never_send(self):
+        result = daily.record_sale(self.state, 'enquiry', self.enquiry(stage='non_enquiry', product_id=None,
+            text='Shared a reel', next_action='No reply', draft=None), NOW)
+        self.assertEqual(result['stage'], 'non_enquiry')
+        self.assertEqual(daily.plan(self.state, NOW)['sales_summary']['product_enquiries'], 0)
+        self.assertEqual(daily.plan(self.state, NOW)['inbox']['auto_reply'], False)
+        with self.assertRaisesRegex(ValueError, 'question'):
+            daily.record_sale(self.state, 'enquiry', self.enquiry(draft='What is your budget? What do you use it for?'), NOW)
+
+    def test_owner_confirmed_orders_keep_unknown_costs_unknown_and_preserve_history(self):
+        enquiry = daily.record_sale(self.state, 'enquiry', self.enquiry(), NOW)
+        order = {**self.enquiry(), 'order_id': 'order1', 'enquiry_id': enquiry['id'],
+            'status': 'paid', 'currency': 'IQD', 'sale_total': '120000', 'supplier_total': '100000',
+            'delivery_total': None, 'other_costs_total': '0', 'confirmation_reference': 'owner chat reference'}
+        with self.assertRaisesRegex(ValueError, 'owner'):
+            daily.record_sale(self.state, 'order', order, NOW)
+        order['confirmed_by'] = 'owner'
+        result = daily.record_sale(self.state, 'order', order, NOW)
+        self.assertIsNone(result['net_profit'])
+        self.assertEqual(daily.plan(self.state, NOW)['sales_summary']['paid_orders'], 1)
+        order['delivery_total'] = '10000'
+        result = daily.record_sale(self.state, 'order', order, NOW)
+        self.assertEqual(result['net_profit'], '10000')
+        self.assertEqual(len(result['history']), 2)
+        order['sale_total'] = 'NaN'
+        with self.assertRaises(ValueError): daily.record_sale(self.state, 'order', order, NOW)
+
+    def test_reply_pilot_is_one_use_and_uncertain_reply_cannot_be_retried(self):
+        enquiry = daily.record_sale(self.state, 'enquiry', self.enquiry(
+            text='SAMAN TEST How much is this laptop?', draft='What will you use it for?'), NOW)
+        package = {'enquiry_id': enquiry['id'], 'inbound_fingerprint': enquiry['inbound_fingerprint'],
+                   'text': enquiry['draft']}
+        with self.assertRaisesRegex(ValueError, 'pilot'):
+            daily.reserve_reply(self.state, package, NOW)
+        self.workflow['inbox']['controlled_test'] = {'owner_approved': True, 'channel': 'facebook', 'thread_id': 'thread1'}
+        self.save_workflow()
+        reply = daily.reserve_reply(self.state, package, NOW, pilot=True)
+        self.assertEqual(reply['status'], 'uncertain')
+        with self.assertRaisesRegex(ValueError, 'already|uncertain'):
+            daily.reserve_reply(self.state, package, NOW, pilot=True)
+        with self.assertRaisesRegex(ValueError, 'evidence'):
+            daily.reply_result(self.state, reply['id'], {'status': 'sent'}, NOW)
+        receipt = {**self.enquiry(), 'status': 'sent', 'text': reply['text'], 'verified': True}
+        result = daily.reply_result(self.state, reply['id'], receipt, NOW)
+        self.assertEqual(result['status'], 'sent')
+        self.assertEqual(daily.plan(self.state, NOW)['sales_summary']['product_enquiries'], 0)
+        self.assertEqual(daily.plan(self.state, NOW)['sales_summary']['test_enquiries'], 1)
+        self.assertEqual(daily.plan(self.state, NOW)['sales_summary']['replies'], {})
+        self.assertEqual(len(daily.read_ledger(self.state)['intents']), 0)
+        with self.assertRaisesRegex(ValueError, 'already'):
+            daily.reserve_reply(self.state, package, NOW, pilot=True)
+
+    def test_auto_reply_requires_passed_channel_pilot_and_exact_saved_draft(self):
+        enquiry = daily.record_sale(self.state, 'enquiry', self.enquiry(draft='What will you use it for?'), NOW)
+        package = {'enquiry_id': enquiry['id'], 'inbound_fingerprint': enquiry['inbound_fingerprint'], 'text': enquiry['draft']}
+        with self.assertRaisesRegex(ValueError, 'pilot'):
+            daily.reserve_reply(self.state, package, NOW)
+        self.workflow['inbox']['controlled_test'] = {'owner_approved': True, 'channel': 'facebook', 'thread_id': 'thread1'}
+        self.save_workflow()
+        test_row = daily.record_sale(self.state, 'enquiry', self.enquiry(text='SAMAN TEST hello', draft='How can I help?'), NOW)
+        pilot = daily.reserve_reply(self.state, {'enquiry_id': test_row['id'], 'inbound_fingerprint': test_row['inbound_fingerprint'], 'text': test_row['draft']}, NOW, pilot=True)
+        daily.reply_result(self.state, pilot['id'], {**self.enquiry(), 'status': 'sent', 'text': pilot['text'], 'verified': True}, NOW)
+        self.workflow['inbox'].update(mode='reply_verified', reply_pilots={'facebook': {'passed': True, 'reply_intent_id': pilot['id']}})
+        self.save_workflow()
+        enquiry = daily.record_sale(self.state, 'enquiry', self.enquiry(text='My new product question', draft='What will you use it for?'), NOW)
+        package.update(inbound_fingerprint=enquiry['inbound_fingerprint'])
+        with self.assertRaisesRegex(ValueError, 'draft'):
+            daily.reserve_reply(self.state, {**package, 'text': 'Changed'}, NOW)
+        reply = daily.reserve_reply(self.state, package, NOW)
+        self.assertEqual(reply['status'], 'uncertain')
+        with self.assertRaisesRegex(ValueError, 'read-back'):
+            daily.reply_result(self.state, reply['id'], {**self.enquiry(), 'status': 'sent', 'verified': True,
+                              'text': reply['text'], 'thread_id': 'someone_else'}, NOW)
+
+    def test_reply_cannot_reactivate_old_messages_or_send_a_comment_as_a_dm(self):
+        self.workflow['inbox']['controlled_test'] = {'owner_approved': True, 'channel': 'facebook', 'thread_id': 'thread1'}
+        self.save_workflow()
+        for changes in [{'message_at': '2026-12-01T09:00:00+00:00'},
+                        {'source_url': 'https://business.facebook.com/latest/inbox/facebook?asset_id=123'}]:
+            with self.subTest(changes=changes):
+                row = daily.record_sale(self.state, 'enquiry', self.enquiry(text='SAMAN TEST Hello',
+                    draft='What will you use it for?', **changes), NOW)
+                with self.assertRaisesRegex(ValueError, '24-hour|direct messages'):
+                    daily.reserve_reply(self.state, {'enquiry_id': row['id'],
+                        'inbound_fingerprint': row['inbound_fingerprint'], 'text': row['draft']}, NOW, pilot=True)
 
     def test_uncertain_missing_remote_post_is_not_assumed_failed_or_free(self):
         first = daily.reserve(self.state, self.package, NOW)

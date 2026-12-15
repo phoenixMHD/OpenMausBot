@@ -7,9 +7,10 @@ import json
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from uuid import uuid4
+from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 from collect_products import atomic_json, collect
@@ -125,6 +126,190 @@ def product_hold(row, workflow, now):
     return None
 
 
+def record_sale(state, kind, event, now):
+    if kind not in {'enquiry', 'order'} or not isinstance(event, dict):
+        raise ValueError('Use an enquiry or owner-confirmed order event')
+    if not recent(event.get('observed_at'), now, 30):
+        raise ValueError('Sales evidence must have been observed within 30 minutes')
+    evidence = Path(event.get('evidence_path', '')).resolve()
+    if (not evidence.is_relative_to(state.resolve()) or not evidence.is_file()
+            or evidence.stat().st_size > 1024 * 1024 or event.get('evidence_sha256') != sha256(evidence)):
+        raise ValueError('Unchanged local inbox or owner-confirmation evidence is required')
+    with locked(state):
+        workflow = load(state / 'workflow.json', {})
+        products = load(state / 'products.json', {'products': {}})['products']
+        sales = load(state / 'sales.json', {'enquiries': [], 'orders': []})
+        if any(not isinstance(sales.get(key, []), list) for key in ['enquiries', 'orders']):
+            raise ValueError('Unsupported sales records; existing data was preserved')
+        product_id = event.get('product_id')
+        if product_id is not None and product_id not in products:
+            raise ValueError('Unknown product; leave an unverified match empty')
+        if kind == 'enquiry':
+            inbox = workflow.get('inbox', {})
+            source = urlparse(event.get('source_url', ''))
+            query = parse_qs(source.query)
+            if (inbox.get('enabled') is not True or not inbox.get('asset_id')
+                    or source.scheme != 'https' or source.netloc != 'business.facebook.com'
+                    or not source.path.startswith('/latest/inbox/') or source.fragment
+                    or query.get('asset_id') != [str(inbox['asset_id'])]
+                    or ('business_id' in query and query['business_id'] != [str(inbox.get('business_id'))])):
+                raise ValueError('Use a verified native inbox source for the configured business')
+            if event.get('direction') != 'inbound':
+                raise ValueError('Only observed incoming customer messages can become enquiries')
+            if event.get('channel') not in {'facebook', 'instagram'}:
+                raise ValueError('Unsupported enquiry channel')
+            for field in ['thread_id', 'message_at', 'text', 'next_action']:
+                if not isinstance(event.get(field), str) or not 0 < len(event[field].strip()) <= 4000:
+                    raise ValueError('An enquiry needs thread, dated message, text and next action')
+            stage = event.get('stage')
+            if stage not in {'new', 'qualified', 'quoted', 'closed', 'historical', 'out_of_scope', 'non_enquiry', 'unclear'}:
+                raise ValueError('Unsupported enquiry stage')
+            draft = event.get('draft')
+            if draft is not None and (not isinstance(draft, str) or len(draft) > 2200
+                    or draft.count('?') + draft.count('؟') > 1):
+                raise ValueError('A draft must be short and ask at most one question')
+            if draft and stage in {'historical', 'out_of_scope', 'non_enquiry', 'closed'}:
+                raise ValueError('Do not draft replies to historical, unrelated or closed conversations')
+            attribution = event.get('publication_intent_id')
+            if attribution and not any(r['id'] == attribution and r['network'] == event['channel']
+                    and r.get('product_id') == product_id for r in read_ledger(state)['intents']):
+                raise ValueError('Publication attribution must match the real product and channel')
+            rows = sales.setdefault('enquiries', [])
+            row = next((r for r in rows if r.get('channel') == event['channel']
+                        and r.get('thread_id') == event['thread_id']), None)
+            if row is None:
+                row = {'id': str(uuid4()), 'channel': event['channel'], 'thread_id': event['thread_id'],
+                       'created_at': now.isoformat(), 'history': []}
+                rows.append(row)
+            row['is_test'] = row.get('is_test', False) or event['text'].startswith('SAMAN TEST')
+            details = {key: event.get(key) for key in ['direction', 'message_at', 'text', 'source_url', 'product_id',
+                'stage', 'next_action', 'draft', 'publication_intent_id']}
+        else:
+            if (event.get('confirmed_by') != 'owner' or not isinstance(event.get('confirmation_reference'), str)
+                    or not event['confirmation_reference'].strip()):
+                raise ValueError('An order requires an explicit owner confirmation reference')
+            if (not product_id or event.get('currency') != 'IQD' or not isinstance(event.get('order_id'), str)
+                    or not 0 < len(event['order_id'].strip()) <= 256):
+                raise ValueError('A confirmed order needs a known product, order ID and supported IQD amounts')
+            enquiry = next((r for r in sales.get('enquiries', []) if r['id'] == event.get('enquiry_id')), None)
+            if enquiry is None:
+                raise ValueError('Link the order to its recorded enquiry')
+            if event.get('status') not in {'confirmed', 'paid', 'fulfilled', 'cancelled'}:
+                raise ValueError('Unsupported confirmed order status')
+            details = {key: event.get(key) for key in ['order_id', 'enquiry_id', 'product_id', 'status',
+                'currency', 'confirmed_by', 'confirmation_reference']}
+            details['is_test'] = enquiry.get('is_test', False)
+            amounts = {}
+            for key in ['sale_total', 'supplier_total', 'delivery_total', 'other_costs_total']:
+                value = event.get(key)
+                try:
+                    amount = Decimal(str(value)) if value is not None else None
+                except InvalidOperation as error:
+                    raise ValueError('Invalid order amount') from error
+                if amount is not None and (not amount.is_finite() or amount < 0):
+                    raise ValueError('Order amounts must be finite and nonnegative')
+                amounts[key] = amount
+                details[key] = str(amount) if amount is not None else None
+            if amounts['sale_total'] is None:
+                raise ValueError('A confirmed order needs its actual sale total')
+            details['net_profit'] = (str(amounts['sale_total'] - amounts['supplier_total']
+                - amounts['delivery_total'] - amounts['other_costs_total'])
+                if event['status'] in {'paid', 'fulfilled'} and all(x is not None for x in amounts.values()) else None)
+            rows = sales.setdefault('orders', [])
+            row = next((r for r in rows if r.get('order_id') == event['order_id']), None)
+            if row is None:
+                row = {'id': str(uuid4()), 'created_at': now.isoformat(), 'history': []}
+                rows.append(row)
+        if any(h.get('details') == details for h in row.get('history', [])):
+            return row
+        row.update(details, updated_at=now.isoformat())
+        if kind == 'enquiry':
+            incoming = {key: row[key] for key in ['channel', 'thread_id', 'message_at', 'text']}
+            row['inbound_fingerprint'] = hashlib.sha256(json.dumps(incoming, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        row.setdefault('history', []).append({'at': now.isoformat(), 'details': details,
+            'evidence_path': str(evidence), 'evidence_sha256': event['evidence_sha256']})
+        sales['status'] = 'recorded_evidence_orders_require_owner_confirmation'
+        atomic_json(state / 'sales.json', sales)
+        return row
+
+
+def reserve_reply(state, package, now, pilot=False):
+    with locked(state):
+        inbox = load(state / 'workflow.json', {}).get('inbox', {})
+        sales = load(state / 'sales.json', {'enquiries': []})
+        row = next(r for r in sales['enquiries'] if r['id'] == package['enquiry_id'])
+        replies = row.setdefault('reply_intents', [])
+        if any(r.get('inbound_fingerprint') == row['inbound_fingerprint'] or r['status'] == 'uncertain' for r in replies):
+            raise ValueError('A reply already exists or is uncertain; reconcile it, never send again')
+        prior = [r for e in sales['enquiries'] for r in e.get('reply_intents', [])]
+        if pilot:
+            test = inbox.get('controlled_test', {})
+            if (test.get('owner_approved') is not True or test.get('channel') != row['channel']
+                    or test.get('thread_id') != row['thread_id'] or not row['text'].startswith('SAMAN TEST')
+                    or any(r.get('pilot') and r['channel'] == row['channel'] for r in prior)):
+                raise ValueError('No unused owner-account reply pilot for this exact test thread')
+        else:
+            accepted = inbox.get('reply_pilots', {}).get(row['channel'], {})
+            if (inbox.get('mode') != 'reply_verified' or accepted.get('passed') is not True
+                    or not any(r['id'] == accepted.get('reply_intent_id') and r.get('pilot')
+                        and r['channel'] == row['channel'] and r['status'] == 'sent' for r in prior)):
+                raise ValueError('Automatic replies require a passed native channel reply pilot')
+        if (inbox.get('enabled') is not True or row['stage'] not in {'new', 'qualified', 'quoted', 'unclear'}
+                or not recent(row.get('updated_at'), now, 15) or not recent(row.get('message_at'), now, 24 * 60)):
+            raise ValueError('A fresh open incoming enquiry within the 24-hour reply window is required')
+        expected_path = '/latest/inbox/' + ('messenger' if row['channel'] == 'facebook' else 'instagram_direct')
+        if urlparse(row['source_url']).path.rstrip('/') != expected_path:
+            raise ValueError('Reply sending currently supports direct messages; comments stay draft-only')
+        if (not row.get('draft') or package.get('text') != row['draft']
+                or package.get('inbound_fingerprint') != row['inbound_fingerprint']):
+            raise ValueError('Use the unchanged saved draft for this exact incoming message')
+        reply = {'id': str(uuid4()), 'channel': row['channel'], 'thread_id': row['thread_id'],
+            'source_url': row['source_url'], 'inbound_fingerprint': row['inbound_fingerprint'],
+            'text': row['draft'], 'pilot': pilot, 'status': 'uncertain', 'created_at': now.isoformat(),
+            'history': [{'at': now.isoformat(), 'detail': 'Saved before one native Send action'}]}
+        replies.append(reply)
+        atomic_json(state / 'sales.json', sales)
+        return reply
+
+
+def reply_result(state, intent_id, receipt, now):
+    with locked(state):
+        sales = load(state / 'sales.json', {'enquiries': []})
+        reply = next(r for e in sales['enquiries'] for r in e.get('reply_intents', []) if r['id'] == intent_id)
+        if reply['status'] in {'sent', 'failed'}:
+            return reply
+        status = receipt.get('status')
+        if status not in {'sent', 'failed', 'uncertain'}:
+            raise ValueError('Reply status must be sent, failed or uncertain')
+        if status != 'uncertain':
+            evidence = Path(receipt.get('evidence_path', '')).resolve()
+            if (receipt.get('verified') is not True or not recent(receipt.get('observed_at'), now, 30)
+                    or not evidence.is_relative_to(state.resolve()) or not evidence.is_file()
+                    or evidence.stat().st_size > 1024 * 1024 or receipt.get('evidence_sha256') != sha256(evidence)):
+                raise ValueError('A fresh unchanged native reply evidence file is required')
+            if any(receipt.get(key) != reply[key] for key in ['channel', 'thread_id', 'source_url', 'text']):
+                raise ValueError('Native read-back must match the exact recipient and reply')
+            if status == 'failed' and not receipt.get('detail'):
+                raise ValueError('Explicit native failure proof is required; a timeout stays uncertain')
+            reply['status'] = status
+        reply['history'].append({'at': now.isoformat(), 'receipt': receipt})
+        atomic_json(state / 'sales.json', sales)
+        return reply
+
+
+def sales_summary(sales):
+    enquiries = [r for r in sales.get('enquiries', []) if not r.get('is_test')]
+    orders = [r for r in sales.get('orders', []) if not r.get('is_test')]
+    stages = Counter(row.get('stage', 'legacy_unverified') for row in enquiries)
+    return {'product_enquiries': sum(stages[key] for key in ['new', 'qualified', 'quoted', 'closed']),
+        'qualified': stages['qualified'], 'quoted': stages['quoted'], 'stages': dict(stages),
+        'confirmed_orders': sum(row.get('confirmed_by') == 'owner' and row.get('status') != 'cancelled' for row in orders),
+        'paid_orders': sum(row.get('confirmed_by') == 'owner' and row.get('status') in {'paid', 'fulfilled'} for row in orders),
+        'orders_with_unknown_profit': sum(row.get('net_profit') is None for row in orders),
+        'replies': dict(Counter(r['status'] for e in enquiries for r in e.get('reply_intents', []) if not r.get('pilot'))),
+        'test_enquiries': sum(bool(r.get('is_test')) for r in sales.get('enquiries', []))}
+
+
 def plan(state, now):
     workflow = load(state / 'workflow.json', {})
     snapshot = load(state / 'metricool.json', {})
@@ -140,15 +325,35 @@ def plan(state, now):
     results = defaultdict(Counter)
     for row in ledger['intents']:
         results[row['network']][row['status']] += 1
+    sales = load(state / 'sales.json', {'status': 'unknown_until_owner_confirmed', 'enquiries': [], 'orders': []})
     products = []
     for row in load(state / 'products.json', {'products': {}})['products'].values():
-        products.append({'id': row['id'], 'sku': row['source_observation'].get('sku'),
-            'title': row['source_observation'].get('title'), 'source_fingerprint': source_fingerprint(row['source_observation']),
-            'hold': product_hold(row, workflow, now)})
+        obs = row['source_observation']
+        used = {r['network'] for r in ledger['intents'] if r.get('format', 'feed') == 'feed'
+            and r['status'] != 'held' and (r.get('product_id') == row['id'] or r.get('sku') == obs.get('sku'))}
+        unposted = [n for n in networks if isinstance(n, str) and n not in used]
+        commercials = {'sale_price': None, 'markup_amount': None, 'net_profit': None,
+                       'profit_status': 'delivery_and_actual_costs_unconfirmed'}
+        try:
+            price = sale_price(obs, workflow)
+            commercials.update(sale_price=price, markup_amount=str(Decimal(price['amount'])
+                - Decimal(obs['selected_source_price']['amount'])))
+        except (ValueError, KeyError):
+            pass
+        demand = sum(r.get('product_id') == row['id'] and r.get('stage') in {'new', 'qualified', 'quoted'}
+                     for r in sales.get('enquiries', []) if not r.get('is_test'))
+        products.append({'id': row['id'], 'sku': obs.get('sku'), 'title': obs.get('title'),
+            'source_fingerprint': source_fingerprint(obs), 'hold': product_hold(row, workflow, now),
+            'unposted_networks': unposted, 'active_product_enquiries': demand, 'commercials': commercials})
+    products.sort(key=lambda row: (row['hold'] is not None, not row['unposted_networks'],
+        -row['active_product_enquiries'], Decimal((row['commercials']['sale_price'] or {}).get('amount', 'Infinity')), row['id']))
     return {'date': now.astimezone(ZoneInfo('Asia/Baghdad')).date().isoformat(),
         'holds': holds, 'allowance_today': allowance(snapshot, ledger, now) if not readiness(workflow, snapshot, now) else 0,
         'products': products, 'results': dict(results),
-        'sales': load(state / 'sales.json', {'status': 'unknown_until_owner_confirmed', 'enquiries': [], 'orders': []}),
+        'sales': sales, 'sales_summary': sales_summary(sales),
+        'inbox': {'enabled': workflow.get('inbox', {}).get('enabled') is True,
+                  'mode': workflow.get('inbox', {}).get('mode', 'capture_and_draft'),
+                  'auto_reply': workflow.get('inbox', {}).get('mode') == 'reply_verified'},
         'weekly_review_due': load(state / 'weekly-review.json', {}).get('week') != now.astimezone(ZoneInfo('Asia/Baghdad')).strftime('%G-W%V')}
 
 
@@ -285,7 +490,7 @@ def reconcile(state, snapshot, now):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['prepare', 'plan', 'reserve', 'result', 'reconcile'])
+    parser.add_argument('action', choices=['prepare', 'plan', 'reserve', 'result', 'reconcile', 'record-enquiry', 'record-order', 'reserve-reply', 'reply-result'])
     parser.add_argument('--state', type=Path, required=True)
     parser.add_argument('--input', type=Path)
     parser.add_argument('--intent')
@@ -293,7 +498,16 @@ if __name__ == '__main__':
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
     value = load(args.input) if args.input else None
-    if args.action == 'prepare':
+    if args.action in {'reserve-reply', 'reply-result'}:
+        if value is None:
+            parser.error('Reply operations require --input and native evidence')
+        result = (reserve_reply(args.state, value, now, pilot=args.pilot) if args.action == 'reserve-reply'
+                  else reply_result(args.state, args.intent, value, now))
+    elif args.action in {'record-enquiry', 'record-order'}:
+        if value is None:
+            parser.error('Sales recording requires --input with dated evidence')
+        result = record_sale(args.state, args.action.removeprefix('record-'), value, now)
+    elif args.action == 'prepare':
         result = prepare(args.state)
     elif args.action == 'reserve':
         if value is None:

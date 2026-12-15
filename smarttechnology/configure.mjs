@@ -77,7 +77,8 @@ export async function configure(url, teamFile = fileURLToPath(new URL('team.json
   const audioSelection = preserveBrowser ? (workflow.audio_selection ?? defaultAudioSelection)
     : { ...defaultAudioSelection, ...workflow.audio_selection, policy: defaultAudioSelection.policy, fallback: defaultAudioSelection.fallback, preview_fallback: defaultAudioSelection.preview_fallback };
   const dailySettings = { enabled: false, discovery_batch: 3, channel_pilots: {}, ...workflow.daily, command: 'python3', script: join(root, 'smarttechnology/daily_products.py') };
-  const nextWorkflow = { ...workflow, renderer, collector, image_preparer: imagePreparer, poster_renderer: posterRenderer, native_republisher: nativeRepublisher, repurpose, video_processing: videoProcessing, motion_renderer: motionRenderer, video_reviewer: videoReviewer, audio_preparer: audioPreparer, audio_selection: audioSelection, daily: dailySettings };
+  const inbox = { enabled: false, mode: 'capture_and_draft', asset_id: null, business_id: null, url: null, ...workflow.inbox };
+  const nextWorkflow = { ...workflow, renderer, collector, image_preparer: imagePreparer, poster_renderer: posterRenderer, native_republisher: nativeRepublisher, repurpose, video_processing: videoProcessing, motion_renderer: motionRenderer, video_reviewer: videoReviewer, audio_preparer: audioPreparer, audio_selection: audioSelection, inbox, daily: dailySettings };
   if (JSON.stringify(workflow) !== JSON.stringify(nextWorkflow)) writeFileSync(workflowPath, JSON.stringify(nextWorkflow, null, 2) + '\n', { mode: 0o600 });
   const patch = { cwd: workingFolder, mcpServers: ['metricool'], composio: false, helperModel: false, memoryUpkeep: false, cacheKeepWarm: false, notifications: false,
     ...(daily ? { approvalMode: 'full', outbound: { policy: 'allow' }, computer: null, browser: true, browserProfile: null } : {}) };
