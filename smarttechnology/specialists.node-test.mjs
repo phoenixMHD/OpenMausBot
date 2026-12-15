@@ -38,6 +38,9 @@ test('specialist setup preserves the saved session, business rules, other staff 
     const publisher=bots.find(x=>x.id===one.workers.publisher);
     const care=bots.find(x=>x.id===one.workers.customer_care);
     assert.ok(publisher.toolScope.allow.includes('mcp:metricool:createScheduledPost'));
+    const installedPublisherSkill=await api('bots/'+publisher.id+'/skills/product-publisher');
+    assert.match(installedPublisherSkill.text,/MUST read a fresh snapshot and agent_browser_get_text/);
+    assert.match(installedPublisherSkill.text,/connections: an array/);
     assert.deepEqual(care.mcpServers,[]);
     assert.ok(!care.toolScope.allow.some(x=>x.startsWith('mcp:metricool:')));
     assert.equal(publisher.browserProfile,chief.browserProfile);
