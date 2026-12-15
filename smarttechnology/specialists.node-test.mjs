@@ -83,5 +83,6 @@ test('manager delegates narrow jobs and validates evidence instead of doing thei
   assert.ok(prompt.length<4500);
   assert.match(prompt,/Narin/);assert.match(prompt,/Azad/);
   assert.match(prompt,/uncertain/);assert.match(prompt,/observed_at/);
+  assert.match(prompt,/stdout redirected to source-checks\/team-prepare-current.json/);
   assert.doesNotMatch(prompt,/Sol/);
 });
