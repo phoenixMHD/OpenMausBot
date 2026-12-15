@@ -11,7 +11,7 @@ const protectedProfile = bot => Object.fromEntries(profileFields.map(key=>[key,b
 
 export function specialistDailyPrompt(folder, workers, inboxMode = 'pending') {
   return `You are Saman, SmartTechnology's team/creative lead. Work only in ${folder}. Read workflow.json and your smarttechnology-team-lead skill. Existing product rules, quotas, pilots and uncertain-write holds remain mandatory. Use narrow sequential handoffs, not the former all-in-one browser workflow. Never delegate both browser workers at once. They share your saved browser; after an accepted coordinate_bots handoff, end your turn for automatic continuation. Use exact ids below; do not create employees or another scheduler.
-1. Customer care mode is ${inboxMode}. ${inboxMode === 'daily' ? `Call coordinate_bots for Narin (${workers.customer_care}) with one task: inspect today's actual incoming enquiries under your customer-care skill and save inbox-check.json in ${folder}; only send through existing passed inbound gates. On return read that dated evidence.` : 'Do not schedule Narin yet: her incoming-message trigger/cadence is awaiting owner choice. Record this hold without treating it as zero incoming messages.'}
+1. Customer care mode is ${inboxMode}. ${['daily','several'].includes(inboxMode) ? `Call coordinate_bots for Narin (${workers.customer_care}) with one task: inspect today's actual incoming enquiries under your customer-care skill and save inbox-check.json in ${folder}; only send through existing passed inbound gates. On return read that dated evidence.` : 'Do not schedule Narin yet: her incoming-message trigger/cadence is awaiting owner choice. Record this hold without treating it as zero incoming messages.'}
 2. Run the configured daily helper prepare once. If exec_command returns session_id, use write_stdin until exit; never end while preparation is running. Preserve its exact source_check. Prepare reviewed image/caption packages for eligible ranked products using the current owner-approved source/media/commercial rules and existing compositor. No paid image fallback or bypass of owner-started image restrictions. Existing source/image holds are concrete preparation results, not permission to fabricate.
 3. Call coordinate_bots for Azad (${workers.publisher}) with one task: refresh the actual Metricool quota, inspect today's prepared packages and existing intents, publish/reconcile only what your product-publisher skill and deterministic gates permit, and save publisher-check.json in ${folder}. Never write posts yourself. On return read that dated evidence and native outcomes; scheduled is not published.
 4. Read sales_summary and the actual source/publisher/customer files. Save team-daily-result.json with observed_at, each job status, exact source_check, evidence paths, actual published/sent/held outcomes and owner decisions. Old/missing evidence means incomplete. A teammate's completed status alone is not proof. At most one narrow corrective handoff for a read/preparation mistake; never automatically repeat a failed/uncertain write. Preserve the pending native Stories/Marketplace jobs; their new specialist is deferred. Do not change other employees, accounts or business settings.
@@ -20,7 +20,7 @@ Report only meaningful work/results or a new owner decision. No hourly AI health
 
 export async function configureSpecialists(url, folder, { activate = false, inboxMode = 'pending' } = {}) {
   if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(url)) throw new Error('An explicit loopback URL is required.');
-  if (!['pending','daily'].includes(inboxMode)) throw new Error('Choose pending or daily inbox mode.');
+  if (!['pending','daily','several'].includes(inboxMode)) throw new Error('Choose pending, daily or several inbox mode.');
   folder = resolve(folder);
   const api = async (path, body, method = body ? 'POST' : 'GET') => {
     const r = await fetch(`${url}/api/${path}`, {method,headers:{'content-type':'application/json'},...(body ? {body:JSON.stringify(body)} : {}),signal:AbortSignal.timeout(15000)});
@@ -32,7 +32,7 @@ export async function configureSpecialists(url, folder, { activate = false, inbo
   for (const entry of template.bots) {
     const found=before.filter(bot=>bot.name.toLowerCase()===entry.name.toLowerCase());
     if (found.length>1 || found.some(bot=>bot.section!=='SmartTechnology')) throw new Error(`${entry.name} name collision; preserve existing employees.`);
-    if (found.some(bot=>bot.busy || bot.tasks?.some(task=>task.busy || task.activity==='waiting-on-you'))) throw new Error(`Wait until ${entry.name} is idle.`);
+    if (found.some(bot=>bot.busy || bot.tasks?.some(task=>task.busy))) throw new Error(`Wait until ${entry.name} is idle.`);
   }
   const saman=before.find(bot=>bot.name==='Saman' && bot.section==='SmartTechnology');
   if (!saman || !saman.modelSelection) throw new Error('Existing configured Saman is required.');
@@ -84,11 +84,20 @@ export async function configureSpecialists(url, folder, { activate = false, inbo
   const body={name:routineName,botId:saman.id,target:'bot',runOn:'maus',enabled:activate,schedule:{type:'cron',expression:'0 9 * * *',timeZone:'Asia/Baghdad'},runOnStartup:true,overlap:'skip',continuity:false,durationMinutes:0,timeoutMinutes:null,prompt:specialistDailyPrompt(folder,workers,inboxMode)};
   if(routines[0]?.modelSelection)body.modelSelection=routines[0].modelSelection;
   const result=routines[0] ? await api('routines/'+routines[0].id,body,'PATCH') : await api('routines',body);
-  return {manager:saman.id,workers,browser_profile:profile,browser_session:browserSession,routine:result.routine.id,enabled:activate,inbox_mode:inboxMode,existing_employees_preserved:true};
+  const careName='Narin — SmartTechnology inbox';
+  const careRoutines=(await api('routines')).routines.filter(row=>row.botId===workers.customer_care && row.name===careName);
+  if (careRoutines.length>1) throw new Error('Duplicate Narin inbox routines; preserve for review.');
+  let careRoutine=careRoutines[0];
+  if (inboxMode==='several') {
+    const careBody={name:careName,botId:workers.customer_care,target:'bot',runOn:'maus',enabled:activate,schedule:{type:'cron',expression:'0 14,19 * * *',timeZone:'Asia/Baghdad'},runOnStartup:false,overlap:'skip',continuity:false,durationMinutes:0,timeoutMinutes:null,prompt:`You are Narin. Complete one bounded incoming-enquiry check using your customer-care skill and workflow.json in ${folder}. Use the existing shared browser; if another employee or the owner holds it, preserve the work and wait through the supported browser resource gate. Inspect only actual incoming conversations, preserve answered/uncertain intents and apply all existing reply gates. Save and read back inbox-check.json with observed_at, actual coverage, counts/unknowns, outcomes and concrete blockers. No discovery batch, posts, cold messages, new account settings or hourly health reports.`};
+    careRoutine=(careRoutine ? await api('routines/'+careRoutine.id,careBody,'PATCH') : await api('routines',careBody)).routine;
+  } else if (careRoutine?.enabled) careRoutine=(await api('routines/'+careRoutine.id,{enabled:false},'PATCH')).routine;
+
+  return {manager:saman.id,workers,browser_profile:profile,browser_session:browserSession,routine:result.routine.id,inbox_routine:careRoutine?.id ?? null,enabled:activate,inbox_mode:inboxMode,existing_employees_preserved:true};
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
   const value=name=>process.argv[process.argv.indexOf(name)+1];
   if(!process.argv.includes('--url') || !process.argv.includes('--state'))throw new Error('Use --url and --state.');
-  console.log(JSON.stringify(await configureSpecialists(value('--url'),value('--state'),{activate:process.argv.includes('--activate'),inboxMode:process.argv.includes('--inbox-daily') ? 'daily' : 'pending'})));
+  console.log(JSON.stringify(await configureSpecialists(value('--url'),value('--state'),{activate:process.argv.includes('--activate'),inboxMode:process.argv.includes('--inbox-several') ? 'several' : process.argv.includes('--inbox-daily') ? 'daily' : 'pending'})));
 }

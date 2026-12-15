@@ -53,7 +53,21 @@ test('specialist setup preserves the saved session, business rules, other staff 
     assert.match(routines[0].prompt,/never delegate both browser workers at once/i);
     assert.equal(after.specialists.instant_inbox_trigger,'unavailable_in_current_metricool_connector');
     await assert.rejects(configureSpecialists(fixture.info.url,folder,{activate:true}),/acceptance/);
-    assert.equal((await api('routines')).routines[0].enabled,false);
+    await configureSpecialists(fixture.info.url,folder,{inboxMode:'several'});
+    const scans=(await api('routines')).routines;
+    assert.equal(scans.length,2);
+    const extra=scans.find(row=>row.botId===one.workers.customer_care);
+    assert.equal(extra.schedule.expression,'0 14,19 * * *');
+    assert.equal(extra.enabled,false);
+    assert.match(scans.find(row=>row.botId===saman.id).prompt,/Narin/);
+    assert.ok((await api('routines')).routines.every(row=>!row.enabled));
+    const accepted=JSON.parse(readFileSync(join(folder,'workflow.json')));
+    accepted.specialists.acceptance={passed:true,evidence_path:join(folder,'fixture-acceptance.json'),workers:one.workers,model:chief.modelSelection,browser_profile:chief.browserProfile};
+    writeFileSync(join(folder,'workflow.json'),JSON.stringify(accepted));
+    const active=await configureSpecialists(fixture.info.url,folder,{activate:true,inboxMode:'several'});
+    assert.equal(active.workers.customer_care,one.workers.customer_care);
+    assert.ok((await api('routines')).routines.every(row=>row.enabled));
+    assert.equal((await api('routines')).routines.length,2);
     await api('bots/'+one.workers.customer_care,{section:'Another team'},'PATCH');
     await assert.rejects(configureSpecialists(fixture.info.url,folder),/collision/);
   } finally {await fixture.close();rmSync(folder,{recursive:true,force:true});}

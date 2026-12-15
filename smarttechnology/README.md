@@ -408,3 +408,8 @@ stay draft-only until their own pilots pass. Existing uncertain messages/posts,
 paired-feed quota pacing and source/price checks remain mandatory. A separate
 Stories/Marketplace employee is deferred; a Page's Marketplace ineligibility is
 not bypassed by this setup.
+
+The owner-approved several-check fallback uses `--inbox-several`: Narin runs at
+09:00 via Saman, plus her own 14:00 and 19:00 Baghdad routine every day. These are
+bounded inbox work passes using Luna, not an instant event trigger or a zero-token
+background monitor. The extra routine does not run again at startup.
