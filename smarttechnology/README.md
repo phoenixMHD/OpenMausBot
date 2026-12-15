@@ -378,7 +378,7 @@ node --experimental-strip-types smarttechnology/specialists.mjs --url http://127
 
 This creates Azad (Publisher) and Narin (Customer Care), makes Saman the team and
 creative lead, and preserves LEAD employees, business rules and all ledgers.
-All three retain Saman's model. A named shared profile points to the exact
+All three retain Saman's model, using high reasoning effort for operational tool work. A named shared profile points to the exact
 existing `bot-<Saman id>` browser session; no cookies or storage are copied.
 Existing shared-profile settings are reused. The runtime's browser resource
 lock and sequential handoffs prevent the workers competing for the same page.
@@ -413,3 +413,11 @@ The owner-approved several-check fallback uses `--inbox-several`: Narin runs at
 09:00 via Saman, plus her own 14:00 and 19:00 Baghdad routine every day. These are
 bounded inbox work passes using Luna, not an instant event trigger or a zero-token
 background monitor. The extra routine does not run again at startup.
+
+Specialists start with `employee_context.py`, a compact projection of existing state
+and exact helper paths, rather than reading accumulated ledgers or helper source.
+Azad saves observed quota/connection evidence using the existing daily helper
+` snapshot --state STATE --input INPUT.json` action. It rejects schema errors and
+wrong/stale business evidence without overwriting the last saved snapshot. It does
+not establish the truth of observations: live account/Calendar checks are still
+required. Unknown quota remains null and publication stays held.

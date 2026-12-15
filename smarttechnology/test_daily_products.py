@@ -47,6 +47,22 @@ class DailyProductsTests(unittest.TestCase):
         for name, obj in [('workflow', self.workflow), ('products', {'products': {'sku1': self.product}}), ('metricool', self.snapshot)]:
             (self.state / (name + '.json')).write_text(json.dumps(obj))
 
+    def test_snapshot_writer_rejects_wrong_keys_without_overwriting_working_evidence(self):
+        before = (self.state / 'metricool.json').read_bytes()
+        wrong = {**self.snapshot, 'connected_networks': ['facebook']}
+        del wrong['connections']
+        with self.assertRaisesRegex(ValueError, 'connections'):
+            daily.save_snapshot(self.state, wrong, NOW)
+        self.assertEqual((self.state / 'metricool.json').read_bytes(), before)
+
+    def test_snapshot_writer_keeps_only_canonical_nonsecret_fields(self):
+        daily.save_snapshot(self.state, {**self.snapshot, 'hash': 'secret', 'token': 'secret'}, NOW)
+        saved = json.loads((self.state / 'metricool.json').read_text())
+        self.assertEqual(saved, self.snapshot)
+        self.assertNotIn('secret', json.dumps(saved))
+        with self.assertRaisesRegex(ValueError, 'brand'):
+            daily.save_snapshot(self.state, {**self.snapshot, 'brand_id': 'wrong'}, NOW)
+
     def test_plan_holds_missing_pricing_and_disconnected_platform_independently(self):
         self.workflow['pricing']['automation_rules'] = []
         self.workflow['platforms'] = ['facebook', 'instagram']

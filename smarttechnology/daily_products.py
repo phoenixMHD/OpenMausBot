@@ -96,6 +96,35 @@ def readiness(workflow, snapshot, now):
     return holds
 
 
+def save_snapshot(state, snapshot, now):
+    if not isinstance(snapshot, dict):
+        raise ValueError('Snapshot must be a JSON object')
+    brand = load(state / 'workflow.json', {}).get('metricool_brand') or {}
+    expected = str(brand.get('id') or brand.get('brandId') or '') if isinstance(brand, dict) else str(brand)
+    if not expected or str(snapshot.get('brand_id')) != expected:
+        raise ValueError('Snapshot brand does not match the configured business')
+    if not recent(snapshot.get('observed_at'), now, 30):
+        raise ValueError('Snapshot observed_at must be fresh (30 minutes)')
+    if type(snapshot.get('identity_verified')) is not bool:
+        raise ValueError('Snapshot requires identity_verified boolean')
+    if not isinstance(snapshot.get('connections'), list) or not all(isinstance(value, str) for value in snapshot['connections']):
+        raise ValueError('Snapshot requires connections list, not connected_networks')
+    if not isinstance(snapshot.get('posts'), list) or not all(isinstance(value, dict) for value in snapshot['posts']):
+        raise ValueError('Snapshot requires posts list, not observed_posts')
+    quota = snapshot.get('quota')
+    if quota is not None and (not isinstance(quota, dict) or quota.get('month') != now.astimezone(ZoneInfo('Asia/Baghdad')).strftime('%Y-%m')
+            or not quota.get('evidence') or any(type(quota.get(key)) is not int or quota[key] < 0 for key in ['limit', 'published'])):
+        raise ValueError('Snapshot quota requires current month, integer limit/published and evidence; use null when unverified')
+    saved = {key: snapshot[key] for key in ['brand_id', 'identity_verified', 'observed_at', 'connections', 'posts']}
+    saved['posts'] = [{key: row[key] for key in ['id', 'uuid', 'network', 'status', 'detail', 'native_url'] if key in row} for row in saved['posts']]
+    saved['quota'] = {key: quota[key] for key in ['month', 'limit', 'published', 'evidence']} if quota is not None else None
+    if isinstance(snapshot.get('blocker'), str):
+        saved['blocker'] = snapshot['blocker']
+    with locked(state):
+        atomic_json(state / 'metricool.json', saved)
+    return saved
+
+
 def allowance(snapshot, ledger, now):
     local = now.astimezone(ZoneInfo('Asia/Baghdad'))
     month = local.strftime('%Y-%m')
@@ -516,7 +545,7 @@ def reconcile(state, snapshot, now):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['prepare', 'plan', 'reserve', 'result', 'reconcile', 'record-enquiry', 'record-order', 'reserve-reply', 'reply-result', 'quote'])
+    parser.add_argument('action', choices=['prepare', 'plan', 'reserve', 'result', 'reconcile', 'record-enquiry', 'record-order', 'reserve-reply', 'reply-result', 'quote', 'snapshot'])
     parser.add_argument('--state', type=Path, required=True)
     parser.add_argument('--input', type=Path)
     parser.add_argument('--intent')
@@ -525,7 +554,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
     value = load(args.input) if args.input else None
-    if args.action == 'quote':
+    if args.action == 'snapshot':
+        result = save_snapshot(args.state, value, now)
+    elif args.action == 'quote':
         result = quote(args.state, args.product)
     elif args.action in {'reserve-reply', 'reply-result'}:
         if value is None:

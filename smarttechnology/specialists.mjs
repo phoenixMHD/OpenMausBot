@@ -60,7 +60,7 @@ export async function configureSpecialists(url, folder, { activate = false, inbo
     await api('config',{browserProfiles:[...(cfg.browserProfiles ?? []),{id:profile,name:'SmartTechnology'}]},'PATCH');
   }
   template.defaults.model=`${saman.modelSelection.instanceId}/${saman.modelSelection.model}`;
-  if (saman.modelSelection.effort) template.defaults.effort=saman.modelSelection.effort;
+  template.defaults.effort='high';
   for (const entry of template.bots) {
     entry.cwd=folder;entry.browser={enabled:true,profile};
     const role=entry.name==='Saman' ? 'manager' : entry.name==='Azad' ? 'publisher' : 'customer_care';

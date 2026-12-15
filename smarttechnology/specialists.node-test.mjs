@@ -48,6 +48,7 @@ test('specialist setup preserves the saved session, business rules, other staff 
     assert.ok(care.soul.includes(join(folder,'workflow.json')));
     assert.deepEqual(publisher.modelSelection,chief.modelSelection);
     assert.deepEqual(care.modelSelection,chief.modelSelection);
+    assert.equal(publisher.modelSelection.effort,'high');
     const after=JSON.parse(readFileSync(join(folder,'workflow.json')));
     for(const key of Object.keys(settings))assert.deepEqual(after[key],settings[key]);
     assert.equal(readFileSync(join(folder,'daily-ledger.json'),'utf8'),'["unchanged history"]');
