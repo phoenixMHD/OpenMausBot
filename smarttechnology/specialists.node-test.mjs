@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launchVerificationServer, runControlOmb } from '../scripts/control-omb.ts';
-import { configureSpecialists, specialistDailyPrompt } from './specialists.mjs';
+import { configureSpecialists, specialistDailyPrompt, customerCarePrompt } from './specialists.mjs';
 import { browserSessionId } from '../server/browser-engine.ts';
 
 test('specialist setup preserves the saved session, business rules, other staff and rerun identity', { timeout: 90000 }, async () => {
@@ -64,6 +64,9 @@ test('specialist setup preserves the saved session, business rules, other staff 
     const extra=scans.find(row=>row.botId===one.workers.customer_care);
     assert.equal(extra.schedule.expression,'0 14,19 * * *');
     assert.equal(extra.enabled,false);
+    assert.equal(extra.prompt,customerCarePrompt(folder));
+    assert.match(extra.prompt,/BOTH Messenger and Instagram/);
+    assert.match(extra.prompt,/do not finish after the owner/);
     assert.match(scans.find(row=>row.botId===saman.id).prompt,/Narin/);
     assert.ok((await api('routines')).routines.every(row=>!row.enabled));
     const accepted=JSON.parse(readFileSync(join(folder,'workflow.json')));

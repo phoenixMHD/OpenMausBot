@@ -427,3 +427,10 @@ Page/asset and parent business/portfolio IDs, their separate displayed names, li
 Instagram account, observation time and evidence path/hash. This is observed metadata,
 not a change to the Meta account. Workers compare selected IDs and Page evidence;
 a parent portfolio name need not equal the Page brand. Changed IDs remain held.
+
+Each scheduled care pass must inspect both visible Messenger and Instagram lists
+before selected-thread processing. It records row previews/timestamps and channel
+coverage; an unopened channel is unfinished, while a real platform failure stays
+explicitly blocked with unknown counts. Old threads need not be reopened merely
+to classify a dated preview. After a gateway DNS outage, preserve the failed run
+and check connectivity before a controlled retry; never replay an uncertain send.
