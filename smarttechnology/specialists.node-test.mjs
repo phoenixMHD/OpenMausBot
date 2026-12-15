@@ -42,6 +42,8 @@ test('specialist setup preserves the saved session, business rules, other staff 
     assert.ok(!care.toolScope.allow.some(x=>x.startsWith('mcp:metricool:')));
     assert.equal(publisher.browserProfile,chief.browserProfile);
     assert.equal(care.browserProfile,chief.browserProfile);
+    assert.ok(publisher.soul.includes(join(folder,'workflow.json')));
+    assert.ok(care.soul.includes(join(folder,'workflow.json')));
     assert.deepEqual(publisher.modelSelection,chief.modelSelection);
     assert.deepEqual(care.modelSelection,chief.modelSelection);
     const after=JSON.parse(readFileSync(join(folder,'workflow.json')));

@@ -63,6 +63,7 @@ export async function configureSpecialists(url, folder, { activate = false, inbo
   if (saman.modelSelection.effort) template.defaults.effort=saman.modelSelection.effort;
   for (const entry of template.bots) {
     entry.cwd=folder;entry.browser={enabled:true,profile};
+    entry.soul+=` Your business state is exactly ${join(folder,'workflow.json')}; read that absolute file first. The process currentWorkingFolder/configuredProjectFolder is ${folder}. sharedBotFolder contains installed skills, not the business database. Never search the skills/private workspace for workflow.json or claim it is missing without reading the exact business path above. Save business reports in ${folder}.`;
     for (const skill of entry.skills) skill.file=fileURLToPath(new URL(skill.file,import.meta.url));
   }
   const manifest=join(folder,'source-checks/specialist-team-applied.json');
