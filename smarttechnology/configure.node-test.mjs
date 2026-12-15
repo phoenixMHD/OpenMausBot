@@ -74,6 +74,8 @@ test('installation is additive and idempotent on the real disposable server', { 
     assert.equal(routines.routines[0].schedule.timeZone, 'Asia/Baghdad');
     assert.match(routines.routines[0].prompt, /NEVER schedule without a successful saved reservation/);
     assert.match(routines.routines[0].prompt, /write_stdin/);
+    assert.match(routines.routines[0].prompt, /not codex_apps/);
+    assert.match(routines.routines[0].prompt, /agent_browser_open with a nonempty url/);
     assert.match(routines.routines[0].prompt, /Save each lane immediately/);
     assert.match(routines.routines[0].prompt, /INBOX: complete this lane BEFORE starting supplier preparation/);
     assert.match(routines.routines[0].prompt, /native_republisher/);
