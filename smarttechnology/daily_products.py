@@ -135,6 +135,10 @@ def save_inbox_report(state, report, now):
             raise ValueError(f'{channel}: record actual channel coverage')
         if not isinstance(row.get('visible_rows'), list) or not row.get('evidence'):
             raise ValueError(f'{channel}: visible rows and evidence are required')
+        route = urlparse(row.get('route_url', ''))
+        expected = 'messenger' if channel == 'messenger' else 'instagram_direct'
+        if row['status'] == 'checked' and (route.hostname != 'business.facebook.com' or route.path.rstrip('/') != f'/latest/inbox/{expected}'):
+            raise ValueError(f'{channel}: checked coverage requires its actual channel route, not All messages')
         list_text = row.get('list_text', '')
         if row['status'] == 'checked' and (not isinstance(list_text, str) or not list_text.strip()):
             raise ValueError(f'{channel}: checked coverage requires the observed list_text')

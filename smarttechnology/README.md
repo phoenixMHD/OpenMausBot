@@ -446,3 +446,7 @@ Checked inbox coverage includes the exact `list_text` returned by the scoped
 rendered-text read, ending before `Assign this conversation`. The report helper
 rejects names absent from that list and rejects conversation-history text. This
 prevents an open conversation's historical senders becoming invented inbox rows.
+
+Each checked channel also retains its actual `route_url`: Messenger and Instagram
+must use their own inbox paths. The helper rejects All messages as a substitute
+for channel coverage; unknown/blocked coverage retains a null enquiry count.

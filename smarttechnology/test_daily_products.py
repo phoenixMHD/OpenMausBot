@@ -53,7 +53,8 @@ class DailyProductsTests(unittest.TestCase):
         report = {'observed_at': STAMP, 'coverage': {
             channel: {'status': 'checked', 'visible_rows': [
                 {'participant': 'Test customer', 'preview': 'بە چەند', 'latest': 'Today', 'classification': 'unknown'}
-            ], 'evidence': 'fixture visible list', 'list_text': 'Test customer\nبە چەند\nToday'} for channel in ['messenger', 'instagram']},
+            ], 'evidence': 'fixture visible list', 'list_text': 'Test customer\nبە چەند\nToday',
+                'route_url': 'https://business.facebook.com/latest/inbox/' + ('messenger' if channel == 'messenger' else 'instagram_direct')} for channel in ['messenger', 'instagram']},
             'counts': {'relevant_enquiries': None, 'drafts': 0, 'sent': 0},
             'unknowns': ['Unread context not classified'], 'holds': []}
         before = {p.name: p.read_bytes() for p in self.state.iterdir() if p.is_file()}
@@ -71,7 +72,8 @@ class DailyProductsTests(unittest.TestCase):
     def test_inbox_report_rejects_selected_conversation_senders_as_list_rows(self):
         channel = {'status': 'checked', 'visible_rows': [{'participant': 'History sender',
             'preview': 'Old message', 'latest': '2025', 'classification': 'old'}],
-            'list_text': 'Actual customer\nProduct question\nToday', 'evidence': 'fixture'}
+            'list_text': 'Actual customer\nProduct question\nToday', 'evidence': 'fixture',
+            'route_url': 'https://business.facebook.com/latest/inbox/messenger'}
         report = {'observed_at': STAMP, 'coverage': {'messenger': channel, 'instagram': channel},
                   'counts': {'relevant_enquiries': 0, 'drafts': 0, 'sent': 0}}
         with self.assertRaisesRegex(ValueError, 'outside.*list'):
@@ -80,6 +82,15 @@ class DailyProductsTests(unittest.TestCase):
         channel['list_text'] += '\nAssign this conversation\nHistory sender'
         with self.assertRaisesRegex(ValueError, 'conversation history'):
             daily.save_inbox_report(self.state, report, NOW)
+
+    def test_inbox_report_rejects_all_messages_as_channel_coverage(self):
+        channel = {'status': 'checked', 'visible_rows': [], 'list_text': 'No messages',
+                   'evidence': 'fixture', 'route_url': 'https://business.facebook.com/latest/inbox/all/'}
+        report = {'observed_at': STAMP, 'coverage': {'messenger': channel, 'instagram': channel},
+                  'counts': {'relevant_enquiries': 0, 'drafts': 0, 'sent': 0}}
+        with self.assertRaisesRegex(ValueError, 'channel route'):
+            daily.save_inbox_report(self.state, report, NOW)
+        self.assertFalse((self.state / 'inbox-check.json').exists())
 
     def test_inbox_report_cli_reads_json_instead_of_executing_it_as_python(self):
         report = {'observed_at': datetime.now(timezone.utc).isoformat(),
