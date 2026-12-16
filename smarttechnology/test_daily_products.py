@@ -1,4 +1,5 @@
 import json
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -7,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import daily_products as daily
+from employee_context import employee_context
 
 
 NOW = datetime(2026, 12, 12, 9, tzinfo=timezone.utc)
@@ -341,6 +343,7 @@ class DailyProductsTests(unittest.TestCase):
             daily.reserve_reply(self.state, package, NOW)
         self.workflow['inbox']['controlled_test'] = {'owner_approved': True, 'channel': 'facebook', 'thread_id': 'thread1'}
         self.save_workflow()
+        package = self.reply_package(enquiry)
         reply = daily.reserve_reply(self.state, package, NOW, pilot=True)
         self.assertEqual(reply['status'], 'uncertain')
         with self.assertRaisesRegex(ValueError, 'already|uncertain'):
@@ -365,12 +368,12 @@ class DailyProductsTests(unittest.TestCase):
         self.workflow['inbox']['controlled_test'] = {'owner_approved': True, 'channel': 'facebook', 'thread_id': 'thread1'}
         self.save_workflow()
         test_row = daily.record_sale(self.state, 'enquiry', self.enquiry(text='SAMAN TEST hello', draft='How can I help?'), NOW)
-        pilot = daily.reserve_reply(self.state, {'enquiry_id': test_row['id'], 'inbound_fingerprint': test_row['inbound_fingerprint'], 'text': test_row['draft']}, NOW, pilot=True)
+        pilot = daily.reserve_reply(self.state, self.reply_package(test_row), NOW, pilot=True)
         daily.reply_result(self.state, pilot['id'], {**self.enquiry(), 'status': 'sent', 'text': pilot['text'], 'verified': True}, NOW)
         self.workflow['inbox'].update(mode='reply_verified', reply_pilots={'facebook': {'passed': True, 'reply_intent_id': pilot['id']}})
         self.save_workflow()
         enquiry = daily.record_sale(self.state, 'enquiry', self.enquiry(text='My new product question', draft='What will you use it for?'), NOW)
-        package.update(inbound_fingerprint=enquiry['inbound_fingerprint'])
+        package = self.reply_package(enquiry)
         with self.assertRaisesRegex(ValueError, 'draft'):
             daily.reserve_reply(self.state, {**package, 'text': 'Changed'}, NOW)
         self.workflow['inbox']['mode'] = 'owner_test_only'
@@ -415,6 +418,183 @@ class DailyProductsTests(unittest.TestCase):
         self.save()
         with self.assertRaisesRegex(ValueError, 'stock'):
             daily.quote(self.state, 'sku1', NOW, collector=lambda *a, **k: {'observed_products': 1})
+
+    def enable_verified_replies(self):
+        self.workflow['inbox']['controlled_test'] = {'owner_approved': True, 'channel': 'facebook',
+            'thread_id': 'thread1', 'owner_display_name': 'Owner test'}
+        self.save_workflow()
+        row = daily.record_sale(self.state, 'enquiry', self.enquiry(text='SAMAN TEST hello',
+            product_id=None, draft='How can I help?'), NOW)
+        reply = daily.reserve_reply(self.state, {'enquiry_id': row['id'],
+            'inbound_fingerprint': row['inbound_fingerprint'], 'text': row['draft']}, NOW, pilot=True)
+        daily.reply_result(self.state, reply['id'], {**self.enquiry(), 'status': 'sent',
+            'verified': True, 'text': reply['text']}, NOW)
+        self.workflow['inbox'].update(mode='reply_verified', reply_pilots={
+            'facebook': {'passed': True, 'reply_intent_id': reply['id']}})
+        self.save_workflow()
+
+    def reply_package(self, row):
+        package = {'enquiry_id': row['id'], 'inbound_fingerprint': row['inbound_fingerprint'],
+                   'text': row['draft']}
+        if row.get('product_id'):
+            quoted = daily.quote(self.state, row['product_id'], NOW,
+                collector=lambda *a, **k: {'observed_products': 1})
+            package.update(quote_evidence_path=quoted['quote_evidence_path'],
+                           quote_evidence_sha256=quoted['quote_evidence_sha256'])
+        return package
+
+    def test_reply_deduplication_handles_equivalent_times_and_legacy_fingerprints(self):
+        self.enable_verified_replies()
+        event = self.enquiry(text='بە چەند', draft='The price is 6,353,999 IQD.',
+            message_at='2026-12-12T12:00:00+03:00')
+        row = daily.record_sale(self.state, 'enquiry', event, NOW)
+        package = self.reply_package(row)
+        reply = daily.reserve_reply(self.state, package, NOW)
+        daily.reply_result(self.state, reply['id'], {**event, 'status': 'sent',
+            'verified': True, 'text': reply['text']}, NOW)
+        repeated = daily.record_sale(self.state, 'enquiry', {**event, 'message_at': STAMP}, NOW)
+        with self.assertRaisesRegex(ValueError, 'already'):
+            daily.reserve_reply(self.state, self.reply_package(repeated), NOW)
+        sales = daily.load(self.state / 'sales.json')
+        incoming = {key: row[key] for key in ['channel', 'thread_id', 'message_at', 'text']}
+        legacy = hashlib.sha256(json.dumps(incoming, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        sales['enquiries'][0]['reply_intents'][-1]['inbound_fingerprint'] = legacy
+        daily.atomic_json(self.state / 'sales.json', sales)
+        row = daily.record_sale(self.state, 'enquiry', {**event, 'message_at': STAMP}, NOW)
+        before = (self.state / 'sales.json').read_bytes()
+        with self.assertRaisesRegex(ValueError, 'already|uncertain'):
+            daily.reserve_reply(self.state, self.reply_package(row), NOW)
+        self.assertEqual((self.state / 'sales.json').read_bytes(), before)
+
+    def test_reply_rejects_mismatched_native_thread_at_record_and_reservation(self):
+        self.enable_verified_replies()
+        event = self.enquiry(text='New question', draft='How can I help?', product_id=None,
+            source_url='https://business.facebook.com/latest/inbox/messenger?asset_id=123&selected_item_id=other')
+        with self.assertRaisesRegex(ValueError, 'thread'):
+            daily.record_sale(self.state, 'enquiry', event, NOW)
+        row = daily.record_sale(self.state, 'enquiry', self.enquiry(text='New question',
+            product_id=None, draft='How can I help?'), NOW)
+        sales = daily.load(self.state / 'sales.json')
+        sales['enquiries'][0]['source_url'] = event['source_url']
+        daily.atomic_json(self.state / 'sales.json', sales)
+        with self.assertRaisesRegex(ValueError, 'thread'):
+            daily.reserve_reply(self.state, self.reply_package(row), NOW)
+
+    def test_matched_product_reply_requires_fresh_unchanged_quote_evidence(self):
+        self.enable_verified_replies()
+        row = daily.record_sale(self.state, 'enquiry', self.enquiry(text='New price question',
+            draft='The price is 6,353,999 IQD.'), NOW)
+        missing = {'enquiry_id': row['id'], 'inbound_fingerprint': row['inbound_fingerprint'], 'text': row['draft']}
+        with self.assertRaisesRegex(ValueError, 'quote'):
+            daily.reserve_reply(self.state, missing, NOW)
+        package = self.reply_package(row)
+        wrong = daily.record_sale(self.state, 'enquiry', self.enquiry(text='New price question',
+            draft='The price is 1 IQD, delivery included.'), NOW)
+        with self.assertRaisesRegex(ValueError, 'price'):
+            daily.reserve_reply(self.state, {**package, 'text': wrong['draft']}, NOW)
+        row = daily.record_sale(self.state, 'enquiry', self.enquiry(text='New price question',
+            draft='The price is 6,353,999 IQD.'), NOW)
+        with self.assertRaisesRegex(ValueError, 'quote'):
+            daily.reserve_reply(self.state, {**package, 'quote_evidence_sha256': 'changed'}, NOW)
+        receipt = Path(package['quote_evidence_path'])
+        original = receipt.read_bytes()
+        stale = json.loads(original)
+        stale['observed_at'] = '2026-12-01T09:00:00+00:00'
+        daily.atomic_json(receipt, stale)
+        with self.assertRaisesRegex(ValueError, 'quote'):
+            daily.reserve_reply(self.state, {**package, 'quote_evidence_sha256': daily.sha256(receipt)}, NOW)
+        receipt.write_bytes(original)
+        self.product['source_observation']['selected_source_price']['amount'] = '100000'
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'quote'):
+            daily.reserve_reply(self.state, package, NOW)
+        self.product['source_observation']['availability'] = 'out_of_stock'
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'stock|quote'):
+            daily.reserve_reply(self.state, package, NOW)
+        self.product['source_observation'].update(availability='in_stock', observed_at='2026-12-01T09:00:00+00:00')
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'fresh|quote'):
+            daily.reserve_reply(self.state, package, NOW)
+        self.product['source_observation']['observed_at'] = STAMP
+        self.save()
+        row = daily.record_sale(self.state, 'enquiry', self.enquiry(text='New price question',
+            draft='The price is 120,000 IQD.'), NOW)
+        self.assertEqual(daily.reserve_reply(self.state, self.reply_package(row), NOW)['status'], 'uncertain')
+
+    def test_quoted_money_uses_verified_amount_in_english_arabic_and_sorani(self):
+        price = {'amount': '6353999', 'currency': 'IQD', 'delivery_included': True}
+        for text in ['The price is 6,353,999 IQD.', 'السعر ٦٬٣٥٣٬٩٩٩ دينار.',
+                     'نرخ: ٦٬٣٥٣٬٩٩٩ دینار، گەیاندن لەخۆدەگرێت.', 'IQD 6,353,999']:
+            daily.verify_reply_price(text, price)
+        for text in ['1 IQD', 'IQD 1', '١ دینار', '6353999 USD',
+                     '6,353,999 IQD, or 1 IQD for you.']:
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'price'):
+                daily.verify_reply_price(text, price)
+
+    def inbox_report(self, classification='unknown', preview='بە چەند'):
+        return {'observed_at': STAMP, 'coverage': {channel: {'status': 'checked', 'visible_rows': [
+            {'participant': 'Owner test', 'preview': preview, 'latest': 'Today', 'classification': classification}],
+            'list_text': 'Owner test\n' + preview + '\nToday', 'evidence': 'fixture',
+            'route_url': 'https://business.facebook.com/latest/inbox/' + route}
+            for channel, route in [('messenger', 'messenger'), ('instagram', 'instagram_direct')]},
+            'counts': {'relevant_enquiries': 0, 'drafts': 0, 'sent': 0}}
+
+    def test_unknown_inbox_rows_cannot_be_reported_as_zero_enquiries(self):
+        report = self.inbox_report()
+        with self.assertRaisesRegex(ValueError, 'unknown|unclassified'):
+            daily.save_inbox_report(self.state, report, NOW)
+        report['counts']['relevant_enquiries'] = None
+        self.assertEqual(daily.save_inbox_report(self.state, report, NOW), report)
+
+    def test_owner_test_new_preview_requires_inspection_without_counting_a_lead(self):
+        self.enable_verified_replies()
+        report = self.inbox_report('owner test')
+        with self.assertRaisesRegex(ValueError, 'owner.*inspect|inspect.*owner'):
+            daily.save_inbox_report(self.state, report, NOW)
+        daily.record_sale(self.state, 'enquiry', self.enquiry(text='بە چەند', product_id=None,
+            draft=None, next_action='Fresh incoming owner-test question recorded; sending remains guarded'), NOW)
+        with self.assertRaisesRegex(ValueError, 'inspect.*owner'):
+            daily.save_inbox_report(self.state, report, NOW)
+        report['inspected_threads'] = [{'channel': 'facebook', 'thread_id': 'thread1',
+            'latest_inbound_text': 'بە چەند', 'latest_inbound_at': STAMP}]
+        self.assertEqual(daily.save_inbox_report(self.state, report, NOW), report)
+        self.assertEqual(daily.sales_summary(daily.load(self.state / 'sales.json'))['product_enquiries'], 0)
+        report['inspected_threads'][0]['latest_inbound_at'] = None
+        with self.assertRaisesRegex(ValueError, 'unknown'):
+            daily.save_inbox_report(self.state, report, NOW)
+        report['counts']['relevant_enquiries'] = None
+        self.assertEqual(daily.save_inbox_report(self.state, report, NOW), report)
+
+    def test_customer_context_supplies_latest_owner_turn_without_exposing_it_to_publisher(self):
+        self.enable_verified_replies()
+        self.workflow['daily']['script'] = str(Path(daily.__file__))
+        self.save_workflow()
+        context = employee_context(self.state, 'customer_care')
+        self.assertEqual(context['owner_test_conversation']['thread_id'], 'thread1')
+        self.assertEqual(context['owner_test_conversation']['text'], 'SAMAN TEST hello')
+        self.assertNotIn('owner_test_conversation', employee_context(self.state, 'publisher'))
+
+    def test_new_incoming_turn_cannot_release_an_uncertain_reply(self):
+        self.enable_verified_replies()
+        row = daily.record_sale(self.state, 'enquiry', self.enquiry(text='First new turn',
+            product_id=None, draft='Which product do you mean?'), NOW)
+        daily.reserve_reply(self.state, self.reply_package(row), NOW)
+        changed = daily.record_sale(self.state, 'enquiry', self.enquiry(text='Another incoming turn',
+            product_id=None, draft='Which product do you mean?'), NOW)
+        with self.assertRaisesRegex(ValueError, 'uncertain'):
+            daily.reserve_reply(self.state, self.reply_package(changed), NOW)
+
+    def test_correcting_current_draft_can_restore_a_prior_version_without_reopening_old_inbound(self):
+        event = self.enquiry(draft='Correct draft')
+        daily.record_sale(self.state, 'enquiry', event, NOW)
+        daily.record_sale(self.state, 'enquiry', {**event, 'draft': 'Wrong draft'}, NOW)
+        restored = daily.record_sale(self.state, 'enquiry', event, NOW)
+        self.assertEqual(restored['draft'], 'Correct draft')
+        newer = daily.record_sale(self.state, 'enquiry', {**event, 'text': 'New incoming question'}, NOW)
+        again = daily.record_sale(self.state, 'enquiry', event, NOW)
+        self.assertEqual(again['inbound_fingerprint'], newer['inbound_fingerprint'])
+        self.assertEqual(again['text'], 'New incoming question')
 
     def test_opt_out_without_a_product_enquiry_does_not_inflate_the_funnel(self):
         daily.record_sale(self.state, 'enquiry', self.enquiry(text='Do not message me',

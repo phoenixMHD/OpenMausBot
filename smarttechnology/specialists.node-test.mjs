@@ -48,6 +48,10 @@ test('specialist setup preserves the saved session, business rules, other staff 
     assert.ok(publisher.soul.includes(join(folder,'workflow.json')));
     assert.match(publisher.soul,/employee_context.py.*--role publisher/);
     assert.match(care.soul,/employee_context.py.*--role customer_care/);
+    const installedCareSkill=await api('bots/'+care.id+'/skills/customer-care');
+    assert.match(installedCareSkill.text,/Owner-test identity is a metrics exclusion/);
+    assert.match(installedCareSkill.text,/quote_evidence_path and quote_evidence_sha256/);
+    assert.match(installedCareSkill.text,/latest_inbound_text,latest_inbound_at/);
     assert.ok(care.soul.includes(join(folder,'workflow.json')));
     assert.deepEqual(publisher.modelSelection,chief.modelSelection);
     assert.deepEqual(care.modelSelection,chief.modelSelection);
@@ -76,6 +80,9 @@ test('specialist setup preserves the saved session, business rules, other staff 
     assert.match(extra.prompt,/same rows persist across channels/);
     assert.match(extra.prompt,/after "Assign this conversation" belong to the open conversation history, NEVER to visible_rows/);
     assert.match(extra.prompt,/do not finish after the owner/);
+    assert.match(extra.prompt,/Owner-test identity excludes sales metrics, not message handling/);
+    assert.match(extra.prompt,/quote_evidence_path and quote_evidence_sha256/);
+    assert.match(extra.prompt,/never the seen timestamp/);
     assert.match(scans.find(row=>row.botId===saman.id).prompt,/Narin/);
     assert.ok((await api('routines')).routines.every(row=>!row.enabled));
     const accepted=JSON.parse(readFileSync(join(folder,'workflow.json')));

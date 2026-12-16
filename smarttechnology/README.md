@@ -363,9 +363,35 @@ Direct-message replies require an incoming timestamp within 24 hours and fresh l
 
 SAMAN TEST conversations and their orders/replies are excluded from commercial enquiry/order counts and product-demand ranking; the report lists test enquiries separately.
 
+Test identity does not skip incoming-message handling. Compact Customer care context
+includes the last recorded owner-test turn. For an inbound-looking owner preview,
+the inbox report must include an inspected_threads entry with channel, thread_id,
+latest_inbound_text and latest_inbound_at. Record a newly observed turn before
+reporting completion, including expired tests with no draft and a handoff. An
+unknown incoming timestamp stays null with unknown counts; a read/seen timestamp
+is not an incoming timestamp. Unknown classifications cannot become a definite
+zero enquiry count.
+
+Incoming fingerprints normalize timezone-aware timestamps to UTC. Reservation
+also recognizes existing raw fingerprints from saved history, preserving prior
+sent/failed/uncertain holds without rewriting them. The actual direct-message
+source URL must bind its channel and selected_item_id to the saved thread_id;
+legacy records are checked again before reservation.
+
 For the fresh-context product-answer acceptance, `owner_test_only` temporarily permits only the exact approved owner conversation after its channel pilot has passed. All other customer threads remain blocked until the mode is explicitly switched to `reply_verified`.
 
 Use `daily_products.py quote --state FOLDER --product KNOWN_PRODUCT_ID` for buyer price questions. It refreshes exactly that saved supplier offer, checks stock/evidence/pricing holds and returns only approved selling-price details and product facts. It omits supplier costs and never sends or publishes. Failed refreshes cannot reuse an old quote.
+
+Quote also saves a private receipt and returns quote_evidence_path and
+quote_evidence_sha256. Include both in reserve-reply packages for every matched
+product. Reservation verifies the current stock/source fingerprint, receipt hash,
+approved selling total and fifteen-minute freshness. Generic clarifications with
+no verified product match need no quote. A source failure leaves the matched
+reply held for owner review rather than removing its product attribution.
+Numeric prices written beside IQD/USD or the supported Arabic/Sorani currency
+names must match that receipt, including Arabic and Kurdish digit forms. A corrected
+draft may restore a previous version for the same inbound; that does not reopen an
+older incoming message or clear an existing send intent.
 
 ## Specialized SmartTechnology team
 

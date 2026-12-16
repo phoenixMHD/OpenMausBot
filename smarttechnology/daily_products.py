@@ -4,6 +4,7 @@ import calendar
 import fcntl
 import hashlib
 import json
+import re
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -39,6 +40,47 @@ def recent(stamp, now, minutes):
         return 0 <= age <= minutes * 60
     except (ValueError, TypeError, AttributeError):
         return False
+
+
+def inbound_fingerprint(message, canonical=True):
+    incoming = {key: message[key] for key in ['channel', 'thread_id', 'message_at', 'text']}
+    if canonical:
+        try:
+            stamp = datetime.fromisoformat(incoming['message_at'].replace('Z', '+00:00'))
+            if stamp.tzinfo is None:
+                raise ValueError('Missing timezone')
+            incoming['message_at'] = stamp.astimezone(timezone.utc).isoformat()
+        except (AttributeError, TypeError, ValueError) as error:
+            raise ValueError('An incoming message needs an exact timezone-aware timestamp') from error
+    return hashlib.sha256(json.dumps(incoming, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def verify_inbox_source(message, inbox):
+    source = urlparse(message.get('source_url', ''))
+    query = parse_qs(source.query)
+    if (inbox.get('enabled') is not True or not inbox.get('asset_id')
+            or source.scheme != 'https' or source.netloc != 'business.facebook.com'
+            or not source.path.startswith('/latest/inbox/') or source.fragment
+            or query.get('asset_id') != [str(inbox['asset_id'])]
+            or ('business_id' in query and query['business_id'] != [str(inbox.get('business_id'))])):
+        raise ValueError('Use a verified native inbox source for the configured business')
+    route = source.path.rstrip('/')
+    if route in {'/latest/inbox/messenger', '/latest/inbox/instagram_direct'}:
+        expected = '/latest/inbox/' + ('messenger' if message.get('channel') == 'facebook' else 'instagram_direct')
+        if route != expected or query.get('selected_item_id') != [message.get('thread_id')]:
+            raise ValueError('Native inbox channel and selected thread must match the saved recipient')
+
+
+def verify_reply_price(text, price):
+    number = r'\d+(?:[,٬،]\d+)*(?:\.\d+)?'
+    currency = r'IQD|USD|دینار|دينار|دولار|\$'
+    names = {'IQD': 'IQD', 'دینار': 'IQD', 'دينار': 'IQD', 'USD': 'USD', 'دولار': 'USD', '$': 'USD'}
+    for pattern in [rf'(?P<amount>{number})\s*(?P<currency>{currency})(?!\w)',
+                    rf'(?<!\w)(?P<currency>{currency})\s*(?P<amount>{number})']:
+        for match in re.finditer(pattern, text, re.IGNORECASE):
+            amount = Decimal(match['amount'].translate(str.maketrans('', '', ',٬،')))
+            if amount != Decimal(price['amount']) or names[match['currency'].upper()] != price['currency']:
+                raise ValueError('Reply price must use the verified selling amount and currency')
 
 
 @contextmanager
@@ -129,6 +171,10 @@ def save_inbox_report(state, report, now):
     if not isinstance(report, dict) or not recent(report.get('observed_at'), now, 30):
         raise ValueError('Inbox report requires a current observation')
     coverage = report.get('coverage', {})
+    inbox = load(state / 'workflow.json', {}).get('inbox', {})
+    sales = load(state / 'sales.json', {'enquiries': []})
+    test = inbox.get('controlled_test', {})
+    unclassified = False
     for channel in ['messenger', 'instagram']:
         row = coverage.get(channel, {})
         if row.get('status') not in {'checked', 'blocked', 'unattempted'}:
@@ -149,12 +195,34 @@ def save_inbox_report(state, report, now):
                 raise ValueError(f'{channel}: each row needs participant, preview, latest and classification')
             if row['status'] == 'checked' and (not isinstance(entry['participant'], str) or not entry['participant'].strip() or entry['participant'] not in list_text):
                 raise ValueError(f'{channel}: participant is outside the observed list')
+            classification = entry['classification']
+            if not isinstance(classification, str) or not classification.strip():
+                raise ValueError(f'{channel}: record an actual classification or unknown')
+            unclassified |= classification.strip().casefold() in {'unknown', 'unclear', 'unclassified'}
+            if (row['status'] == 'checked' and test.get('owner_display_name') == entry['participant']
+                    and test.get('channel') == ('facebook' if channel == 'messenger' else 'instagram')):
+                preview = ' '.join(str(entry['preview']).split()).rstrip('…').strip()
+                saved = next((e for e in sales.get('enquiries', []) if e.get('channel') == test['channel']
+                              and e.get('thread_id') == test.get('thread_id')), {})
+                if preview and not preview.startswith(('You:', 'You sent ')):
+                    inspected = next((item for item in report.get('inspected_threads', [])
+                        if item.get('channel') == test['channel'] and item.get('thread_id') == test.get('thread_id')), {})
+                    text = inspected.get('latest_inbound_text', '')
+                    if not isinstance(text, str) or not ' '.join(text.split()).startswith(preview):
+                        raise ValueError(f'{channel}: inspect the owner-test latest inbound instead of skipping its identity')
+                    if inspected.get('latest_inbound_at') is None:
+                        unclassified = True
+                    elif (not saved or inbound_fingerprint({**saved, 'text': text,
+                            'message_at': inspected['latest_inbound_at']}) != inbound_fingerprint(saved)):
+                        raise ValueError(f'{channel}: record the inspected owner-test inbound before reporting completion')
     counts = report.get('counts', {})
     for key in ['relevant_enquiries', 'drafts', 'sent']:
         if key not in counts or (counts[key] is not None and (type(counts[key]) is not int or counts[key] < 0)):
             raise ValueError(f'{key}: use a nonnegative count or null when unknown')
     if any(coverage[channel]['status'] != 'checked' for channel in ['messenger', 'instagram']) and counts['relevant_enquiries'] is not None:
         raise ValueError('Incomplete coverage requires unknown relevant enquiries')
+    if unclassified and counts['relevant_enquiries'] is not None:
+        raise ValueError('Unclassified inbox rows require unknown relevant enquiries, not a definite count')
     with locked(state):
         atomic_json(state / 'inbox-check.json', report)
     return load(state / 'inbox-check.json')
@@ -203,10 +271,15 @@ def quote(state, product_id, now=None, collector=collect):
     if hold:
         raise ValueError(hold)
     obs = row['source_observation']
-    return {'product_id': product_id, 'title': obs.get('title'), 'source_url': obs['url'],
+    result = {'observed_at': (now or datetime.now(timezone.utc)).isoformat(),
+        'product_id': product_id, 'title': obs.get('title'), 'source_url': obs['url'],
         'source_observed_at': obs['observed_at'], 'source_fingerprint': source_fingerprint(obs),
         'condition': obs['condition'], 'availability': obs['availability'],
         'specifications': obs.get('specifications', {}), 'sale_price': sale_price(obs, workflow)}
+    evidence = state / 'source-checks' / ('quote-' + str(uuid4()) + '.json')
+    evidence.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    atomic_json(evidence, result)
+    return {**result, 'quote_evidence_path': str(evidence), 'quote_evidence_sha256': sha256(evidence)}
 
 
 def record_sale(state, kind, event, now):
@@ -229,14 +302,7 @@ def record_sale(state, kind, event, now):
             raise ValueError('Unknown product; leave an unverified match empty')
         if kind == 'enquiry':
             inbox = workflow.get('inbox', {})
-            source = urlparse(event.get('source_url', ''))
-            query = parse_qs(source.query)
-            if (inbox.get('enabled') is not True or not inbox.get('asset_id')
-                    or source.scheme != 'https' or source.netloc != 'business.facebook.com'
-                    or not source.path.startswith('/latest/inbox/') or source.fragment
-                    or query.get('asset_id') != [str(inbox['asset_id'])]
-                    or ('business_id' in query and query['business_id'] != [str(inbox.get('business_id'))])):
-                raise ValueError('Use a verified native inbox source for the configured business')
+            verify_inbox_source(event, inbox)
             if event.get('direction') != 'inbound':
                 raise ValueError('Only observed incoming customer messages can become enquiries')
             if event.get('channel') not in {'facebook', 'instagram'}:
@@ -244,6 +310,7 @@ def record_sale(state, kind, event, now):
             for field in ['thread_id', 'message_at', 'text', 'next_action']:
                 if not isinstance(event.get(field), str) or not 0 < len(event[field].strip()) <= 4000:
                     raise ValueError('An enquiry needs thread, dated message, text and next action')
+            fingerprint = inbound_fingerprint(event)
             stage = event.get('stage')
             if stage not in {'new', 'qualified', 'quoted', 'closed', 'historical', 'out_of_scope', 'non_enquiry', 'unclear'}:
                 raise ValueError('Unsupported enquiry stage')
@@ -304,11 +371,12 @@ def record_sale(state, kind, event, now):
                 row = {'id': str(uuid4()), 'created_at': now.isoformat(), 'history': []}
                 rows.append(row)
         if any(h.get('details') == details for h in row.get('history', [])):
-            return row
+            if (kind != 'enquiry' or inbound_fingerprint(row) != fingerprint
+                    or all(row.get(key) == value for key, value in details.items())):
+                return row
         row.update(details, updated_at=now.isoformat())
         if kind == 'enquiry':
-            incoming = {key: row[key] for key in ['channel', 'thread_id', 'message_at', 'text']}
-            row['inbound_fingerprint'] = hashlib.sha256(json.dumps(incoming, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+            row['inbound_fingerprint'] = fingerprint
         row.setdefault('history', []).append({'at': now.isoformat(), 'details': details,
             'evidence_path': str(evidence), 'evidence_sha256': event['evidence_sha256']})
         sales['status'] = 'recorded_evidence_orders_require_owner_confirmation'
@@ -318,11 +386,18 @@ def record_sale(state, kind, event, now):
 
 def reserve_reply(state, package, now, pilot=False):
     with locked(state):
-        inbox = load(state / 'workflow.json', {}).get('inbox', {})
+        workflow = load(state / 'workflow.json', {})
+        inbox = workflow.get('inbox', {})
         sales = load(state / 'sales.json', {'enquiries': []})
         row = next(r for r in sales['enquiries'] if r['id'] == package['enquiry_id'])
         replies = row.setdefault('reply_intents', [])
-        if any(r.get('inbound_fingerprint') == row['inbound_fingerprint'] or r['status'] == 'uncertain' for r in replies):
+        canonical = inbound_fingerprint(row)
+        fingerprints = {row['inbound_fingerprint'], canonical, inbound_fingerprint(row, canonical=False)}
+        for event in row.get('history', []):
+            old = {**row, **event.get('details', {})}
+            if inbound_fingerprint(old) == canonical:
+                fingerprints.add(inbound_fingerprint(old, canonical=False))
+        if any(r.get('inbound_fingerprint') in fingerprints or r['status'] == 'uncertain' for r in replies):
             raise ValueError('A reply already exists or is uncertain; reconcile it, never send again')
         prior = [r for e in sales['enquiries'] for r in e.get('reply_intents', [])]
         if pilot:
@@ -347,13 +422,32 @@ def reserve_reply(state, package, now, pilot=False):
         expected_path = '/latest/inbox/' + ('messenger' if row['channel'] == 'facebook' else 'instagram_direct')
         if urlparse(row['source_url']).path.rstrip('/') != expected_path:
             raise ValueError('Reply sending currently supports direct messages; comments stay draft-only')
+        verify_inbox_source(row, inbox)
         if (not row.get('draft') or package.get('text') != row['draft']
                 or package.get('inbound_fingerprint') != row['inbound_fingerprint']):
             raise ValueError('Use the unchanged saved draft for this exact incoming message')
+        if row.get('product_id'):
+            product = load(state / 'products.json', {'products': {}})['products'].get(row['product_id'])
+            hold = product_hold(product, workflow, now) if product else 'Unknown product'
+            if hold:
+                raise ValueError('Reply quote held: ' + hold)
+            evidence = Path(package.get('quote_evidence_path', '')).resolve()
+            if (not evidence.is_relative_to(state.resolve()) or not evidence.is_file()
+                    or evidence.stat().st_size > 64 * 1024 or package.get('quote_evidence_sha256') != sha256(evidence)):
+                raise ValueError('A matched-product reply requires unchanged local quote evidence')
+            quoted = load(evidence, {})
+            observation = product['source_observation']
+            if (not isinstance(quoted, dict) or not recent(quoted.get('observed_at'), now, 15) or quoted.get('product_id') != row['product_id']
+                    or quoted.get('source_fingerprint') != source_fingerprint(observation)
+                    or quoted.get('sale_price') != sale_price(observation, workflow)):
+                raise ValueError('Reply quote must be fresh and match the exact product and current sale price')
+            verify_reply_price(row['draft'], quoted['sale_price'])
         reply = {'id': str(uuid4()), 'channel': row['channel'], 'thread_id': row['thread_id'],
             'source_url': row['source_url'], 'inbound_fingerprint': row['inbound_fingerprint'],
             'text': row['draft'], 'pilot': pilot, 'status': 'uncertain', 'created_at': now.isoformat(),
             'history': [{'at': now.isoformat(), 'detail': 'Saved before one native Send action'}]}
+        if row.get('product_id'):
+            reply.update(quote_evidence_path=str(evidence), quote_evidence_sha256=package['quote_evidence_sha256'])
         replies.append(reply)
         atomic_json(state / 'sales.json', sales)
         return reply

@@ -32,6 +32,13 @@ def employee_context(state, role):
     }
     if role == 'publisher':
         result.pop('inbox')
+    else:
+        test = workflow.get('inbox', {}).get('controlled_test', {})
+        row = next((item for item in saved('sales.json', {}).get('enquiries', [])
+                    if item.get('channel') == test.get('channel')
+                    and item.get('thread_id') == test.get('thread_id')), None)
+        result['owner_test_conversation'] = ({key: row.get(key) for key in
+            ['channel', 'thread_id', 'message_at', 'text', 'inbound_fingerprint', 'next_action']} if row else None)
     return result
 
 
