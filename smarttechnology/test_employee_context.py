@@ -21,6 +21,9 @@ class EmployeeContextTest(unittest.TestCase):
             self.assertNotIn('secret', json.dumps(output))
             self.assertNotIn('inbox', output)
             self.assertTrue(employee_context(root, 'customer_care')['inbox']['enabled'])
+            self.assertEqual(employee_context(root, 'customer_care')['inbox_channel_contract'], {
+                'Messenger': {'message_channel': 'facebook', 'coverage_key': 'messenger'},
+                'Instagram': {'message_channel': 'instagram', 'coverage_key': 'instagram'}})
 
     def test_native_product_dictionary_uses_source_identity(self):
         with tempfile.TemporaryDirectory() as folder:

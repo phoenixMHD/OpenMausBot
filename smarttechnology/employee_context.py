@@ -34,6 +34,9 @@ def employee_context(state, role):
     if role == 'publisher':
         result.pop('inbox')
     else:
+        result['inbox_channel_contract'] = {
+            'Messenger': {'message_channel': 'facebook', 'coverage_key': 'messenger'},
+            'Instagram': {'message_channel': 'instagram', 'coverage_key': 'instagram'}}
         test = workflow.get('inbox', {}).get('controlled_test', {})
         row = next((item for item in saved('sales.json', {}).get('enquiries', [])
                     if item.get('channel') == test.get('channel')
