@@ -73,6 +73,7 @@ class NativeFeedTests(unittest.TestCase):
         receipt={'status':'withdrawn','evidence_path':str(path),'evidence_sha256':daily.sha256(path)}
         result=native.result(self.state,intent['id'],receipt,NOW)
         self.assertEqual(result['status'],'withdrawn')
+        self.assertEqual(native.remaining(self.state,NOW)['facebook'],10)
         self.assertEqual(native.result(self.state,intent['id'],{**receipt,'status':'published'},NOW)['status'],'withdrawn')
         self.assertEqual(result['history'][0],intent['history'][0])
         with self.assertRaisesRegex(ValueError,'already'):native.reserve(self.state,self.package(),NOW)
