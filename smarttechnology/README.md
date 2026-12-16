@@ -529,8 +529,8 @@ The publisher skill documents the exact native browser and receipt contracts.
 Snapshots require fresh observed Page/business identity, destinations and
 scheduling capability; the Metricool cap is never changed or imitated.
 Reservations accept reviewed image feeds scheduled 20–30 minutes ahead after an
-immediate exact-product source refresh. Plan for hourly work slots 09:00–18:00
-Baghdad, one distinct product pair per slot. A missed/held slot remains a truthful
+immediate exact-product source refresh. Plan for hourly work slots 09:20–18:20
+Baghdad, one distinct product pair per slot. Keep the shared browser idle before handoff; Narin retains her 14:00/19:00 checks. A missed/held slot remains a truthful
 shortfall; the system must not repeat a product or burst delayed work to fill it.
 
 Set separate `daily.meta.pilot_authorizations` for one native pilot per network.

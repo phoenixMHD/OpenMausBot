@@ -3,6 +3,9 @@ name: product-merchandising
 description: Turn approved partner products into accurate branded Sorani images, short reels and platform-specific Metricool posts for SmartTechnology.
 ---
 
+When workflow.daily.provider is meta, the Native Meta procedure in product-publisher and the native-specific team routine replace this skill's legacy Metricool feed publishing/quota steps. Media, Sorani copy, supplier, pricing, Stories and reply safeguards remain unchanged. Feed scheduling belongs to Azad; Saman prepares and reviews packages. Never use the Metricool reservation command to work around a native hold.
+
+
 # Product-to-post workflow
 
 Use only your own SmartTechnology working folder. Keep `sources.json`, `products.json`, `publishing.json` and rendered media there, outside the code repository. Read `workflow.json` first: it contains readiness and owner-approved business settings. Never overwrite configured values with defaults. Source URLs persist between runs. Do not read LEAD state, chats, contacts, knowledge or credentials.
