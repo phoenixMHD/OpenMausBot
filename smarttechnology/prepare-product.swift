@@ -63,14 +63,17 @@ func whiteCatalogueCutout(_ source: CGImage) -> CGImage? {
                                 if data[p + 3] == 255 { darkness = max(darkness, 255 - Int(min(data[p], data[p + 1], data[p + 2]))) }
                             }
                         }
-                        if darkness >= 60 { edgePixels.insert(neighbour) }
+                        let edgeDarkness = 255 - Int(min(data[neighbour * 4], data[neighbour * 4 + 1], data[neighbour * 4 + 2]))
+                        if darkness > edgeDarkness + 3 { edgePixels.insert(neighbour) }
                     }
                 }
             }
         }
-        queue.append(contentsOf: edgePixels.sorted().map { Int32($0) })
         for item in queue {
-            let index = Int(item)
+            let offset = Int(item) * 4
+            data[offset] = 0; data[offset + 1] = 0; data[offset + 2] = 0
+        }
+        for index in edgePixels.sorted() {
             let offset = index * 4
             let x = index % width, y = index / width
             var foregroundDarkness = 0
@@ -90,7 +93,7 @@ func whiteCatalogueCutout(_ source: CGImage) -> CGImage? {
                 }
                 data[offset + 3] = UInt8((alpha * 255).rounded())
             } else {
-                data[offset] = 0; data[offset + 1] = 0; data[offset + 2] = 0
+                data[offset] = 0; data[offset + 1] = 0; data[offset + 2] = 0; data[offset + 3] = 0
             }
         }
         var minX = width, minY = height, maxX = -1, maxY = -1

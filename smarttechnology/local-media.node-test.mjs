@@ -80,10 +80,33 @@ test('pale silver product bodies are not flood-filled as white background', { sk
   const folder = mkdtempSync(join(tmpdir(), 'saman-silver-'));
   try {
     const source = join(folder, 'source.png');
-    writeFileSync(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFAAAAA8CAIAAAB+RarbAAAAZklEQVR4nO3PQREAIRADQfxbRQQn4X5QyfYomF5nWOv1wO2A2wNuD7g94PZ+wDswYGBg4KiAgYGBowIGBgaOChgYGDgqYGBg4KiAgYGBowIGBgaOChgYeDC4L+D2gNsDbg+4vXHgD/iX2FzGtU4gAAAAAElFTkSuQmCC', 'base64'));
+    writeFileSync(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFAAAAA8CAIAAAB+RarbAAAAb0lEQVR4nO3PsQ3AIAADQfZfNV1KKkagQEpkcz/B35iXNf4e+Drg9oDbA24PuL0N+A3sFPxEBQwMDBwVMDAwcFTAwMDAUQEDAwNHBQwMDBwVMDAwcFTAwMDAUQEDb8FxHYH7Am4PuD3g9oDbuw68ALCNW9A0UUvuAAAAAElFTkSuQmCC', 'base64'));
     const result = prepareProductImage(source, source, join(folder, 'scene.png'), source);
     assert.equal(result.isolation_method, 'border_connected_white_background');
     assert.equal(result.cutout_width, 60);
     assert.equal(result.cutout_height, 40);
+    const probe = join(folder, 'silver-probe.swift');
+    writeFileSync(probe, `import AppKit
+import ImageIO
+let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL, nil)!
+let image = CGImageSourceCreateImageAtIndex(source, 0, nil)!
+var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+var partial = 0, silver = 0
+pixels.withUnsafeMutableBytes { bytes in
+ let context = CGContext(data: bytes.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)!
+ context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+ let data = bytes.bindMemory(to: UInt8.self)
+ for p in stride(from: 0, to: data.count, by: 4) {
+  if data[p+3] > 0 && data[p+3] < 255 { partial += 1 }
+  if data[p+3] == 255 && data[p] == 235 && data[p+1] == 235 && data[p+2] == 235 { silver += 1 }
+ }
+}
+print("\\(partial) \\(silver)")
+`);
+    const checked = spawnSync('swift', [probe, result.cutout], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(checked.status, 0, checked.stderr);
+    const [partial, silver] = checked.stdout.trim().split(/\s+/).map(Number);
+    assert.ok(partial >= 180, 'pale anti-aliased borders lose their white matte');
+    assert.equal(silver, 2204, 'silver body pixels remain fully opaque and unchanged');
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
