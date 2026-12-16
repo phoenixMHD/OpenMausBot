@@ -99,5 +99,6 @@ test('manager delegates narrow jobs and validates evidence instead of doing thei
   assert.match(prompt,/daily_products\.py" prepare --state/);
   assert.match(prompt,/null source_check means preparation did not run/);
   assert.match(prompt,/Quota holds apply to publication/);
+  assert.match(prompt,/prepared-feed-packages\.json/);
   assert.doesNotMatch(prompt,/Sol/);
 });
