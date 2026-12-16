@@ -4,7 +4,11 @@ import { pathToFileURL } from 'node:url';
 
 function hoverTarget(expected) {
   const scope='[role="region"][aria-label="Message list container with messages, suggestions and typing indicators"]';
-  if(location.href!==expected.source_url)return {status:'blocked',reason:'Thread changed before message selection'};
+  const before=new URL(expected.source_url),current=new URL(location.href);
+  const keys=['asset_id','business_id','selected_item_id','thread_type'];
+  if(before.origin!==current.origin||before.pathname!==current.pathname
+    ||keys.some(key=>JSON.stringify(before.searchParams.getAll(key))!==JSON.stringify(current.searchParams.getAll(key))))
+    return {status:'blocked',reason:'Thread changed before message selection'};
   const region=document.querySelector(scope);
   if(!region)return {status:'blocked',reason:'Message region missing'};
   const matches=Array.from(region.querySelectorAll('span')).filter(el=>!el.children.length
@@ -15,7 +19,7 @@ function hoverTarget(expected) {
     const siblings=Array.from(el.parentElement.children).filter(item=>item.tagName===el.tagName);
     path.unshift(`${el.tagName.toLowerCase()}:nth-of-type(${siblings.indexOf(el)+1})`);
   }
-  return {...expected,text:matches[0].innerText,selector:scope+' > '+path.join(' > ')};
+  return {...expected,source_url:location.href,text:matches[0].innerText,selector:scope+' > '+path.join(' > ')};
 }
 
 function hoverCapture(target) {

@@ -11,7 +11,7 @@ function page(text='بە چەند'){
   const input={channel:'facebook',thread_id:'123',text,source_url:'https://business.facebook.com/latest/inbox/messenger?asset_id=456&selected_item_id=123'};
   const scope='[role="region"][aria-label="Message list container with messages, suggestions and typing indicators"]';
   const selector=scope+' > span:nth-of-type(1)';
-  const context={location:{href:input.source_url},document:{querySelector:s=>s===scope?region:s===selector?span:null,querySelectorAll:()=>[tip]}};
+  const context={URL,location:{href:input.source_url},document:{querySelector:s=>s===scope?region:s===selector?span:null,querySelectorAll:()=>[tip]}};
   return {input,context,region,span,tip};
 }
 
@@ -24,6 +24,19 @@ test('message hover scripts capture only the unique hovered message in the uncha
   assert.equal(capture.url_before,capture.url_after);
   p.context.location.href=p.input.source_url.replace('123','other');
   assert.equal(runInNewContext(messageTimeScript('capture',target),p.context).status,'blocked');
+});
+
+test('Meta mailbox parameters do not hide the same recipient, but identity changes stay blocked',()=>{
+  const p=page();p.context.location.href+='&mailbox_id=456';
+  const target=runInNewContext(messageTimeScript('target',p.input),p.context);
+  assert.equal(target.source_url,p.context.location.href);
+  assert.ok(target.selector);
+  for(const url of [p.context.location.href.replace('selected_item_id=123','selected_item_id=other'),
+    p.context.location.href.replace('asset_id=456','asset_id=other'),
+    p.context.location.href.replace('/messenger','/instagram_direct')]){
+    p.context.location.href=url;
+    assert.equal(runInNewContext(messageTimeScript('target',p.input),p.context).status,'blocked');
+  }
 });
 
 test('ambiguous text, lost hover and missing tooltip remain blocked',()=>{
