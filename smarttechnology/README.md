@@ -510,3 +510,41 @@ For flat or top-down source photos, a poster plan may use
 `presentation: "catalogue"` with an approved abstract background. It uses the
 upper background region and omits the simulated surface-contact shadow. The
 existing `studio` presentation remains the default for compatible camera poses.
+
+
+## Native Meta feed route and ten daily products
+
+An owner can select `daily.provider: "meta"` with `new_products_per_day: 10`.
+The existing Metricool route remains the default. `native_feeds.py` reuses the
+same products, source refresh, reviewed image hashes, pricing rules, locked ledger
+and SKU/URL duplicate checks. Previously published, failed or uncertain feed
+products are blocked across both providers. Stories/Marketplace do not consume
+feed capacity. Counts are distinct products per network and Baghdad date;
+uncertain and failed reservations consume capacity rather than being retried.
+
+`employee_context.py` supplies `publishing_helper` and `publishing_identity`.
+Use `native_feeds.py snapshot|plan|reserve|result --state FOLDER`, with `--input`
+JSON for snapshots, reservations and results, and `--intent` for results.
+The publisher skill documents the exact native browser and receipt contracts.
+Snapshots require fresh observed Page/business identity, destinations and
+scheduling capability; the Metricool cap is never changed or imitated.
+Reservations accept reviewed image feeds scheduled 20–30 minutes ahead after an
+immediate exact-product source refresh. Plan for hourly work slots 09:00–18:00
+Baghdad, one distinct product pair per slot. A missed/held slot remains a truthful
+shortfall; the system must not repeat a product or burst delayed work to fill it.
+
+Set separate `daily.meta.pilot_authorizations` for one native pilot per network.
+Keep regular sends blocked until `daily.meta.channel_pilots[network]` references
+a `provider:meta`, `pilot:true`, `status:published` ledger intent and its verified
+native URL with `passed:true` and `intent_id`. Metricool pilots cannot pass this
+gate. Scheduling acceptance alone is not publication. Update the existing Saman
+routine only after these route checks; keep Narin, other staff and login profiles.
+
+The collector now follows linked `?page=N` URLs on the SAME approved collection,
+checking robots and hostname on every request. `collector.max_collection_pages`
+is a bounded fetch budget (default 10, maximum 50), not a business-output cap.
+Unseen product URLs are evaluated before refreshing known ones; observations and
+owner notes are preserved. Exact-product quotes also find approved later pages.
+A finite supplier catalogue cannot sustain ten never-repeated new products
+indefinitely; report stock/media/pricing/supply shortfalls without fabricating
+inventory. No new supplier or commercial rule is silently added.

@@ -636,7 +636,10 @@ def prepare(state, now=None, collector=collect):
         source = collector(state, workflow.get('daily', {}).get('discovery_batch', 3))
     except (OSError, ValueError) as error:
         source = {'status': 'failed', 'error_type': type(error).__name__, 'detail': str(error)[:500]}
-    report = {**plan(state, now or datetime.now(timezone.utc)), 'source_check': source}
+    planner = plan
+    if workflow.get('daily', {}).get('provider') == 'meta':
+        from native_feeds import plan as planner
+    report = {**planner(state, now or datetime.now(timezone.utc)), 'source_check': source}
     atomic_json(state / 'daily-report.json', report)
     return report
 
@@ -644,6 +647,8 @@ def prepare(state, now=None, collector=collect):
 def reserve(state, package, now, pilot=False):
     with locked(state):
         workflow = load(state / 'workflow.json', {})
+        if workflow.get('daily', {}).get('provider') == 'meta':
+            raise ValueError('Use the native Meta publishing helper for this configured route')
         snapshot = load(state / 'metricool.json', {})
         ledger = read_ledger(state)
         holds = readiness(workflow, snapshot, now)

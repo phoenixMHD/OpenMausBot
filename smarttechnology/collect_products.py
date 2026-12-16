@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.parse import parse_qs, urldefrag, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
 AGENT = "SmartTechnologyProductResearch/1.0"
@@ -295,9 +295,34 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
                     raise ValueError("Supplier robots policy disallows this URL")
                 return fetch(url)
 
-            raw, content_type = page(collection)
-            if content_type != "text/html":
-                raise ValueError("Collection did not return HTML")
+            queued, visited, found = [collection], set(), []
+            page_limit = workflow.get("collector", {}).get("max_collection_pages", 10)
+            if type(page_limit) is not int or not 1 <= page_limit <= 50:
+                raise ValueError("Choose a collection page budget of 1–50")
+            while queued and len(visited) < page_limit:
+                current = queued.pop(0)
+                if current in visited:
+                    continue
+                visited.add(current)
+                raw, content_type = page(current)
+                if content_type != "text/html":
+                    raise ValueError("Collection did not return HTML")
+                html = raw.decode("utf-8")
+                for link in discover(html, current):
+                    if link not in found:
+                        found.append(link)
+                parser = ProductHTML(); parser.feed(html)
+                for link in parser.links:
+                    try:
+                        candidate = checked_url(urljoin(current, link))
+                    except ValueError:
+                        continue
+                    parts = urlsplit(candidate); query = parse_qs(parts.query)
+                    if (parts.path == urlsplit(collection).path and set(query) == {"page"}
+                            and len(query["page"]) == 1 and query["page"][0].isascii()
+                            and query["page"][0].isdigit() and 1 <= int(query["page"][0]) <= page_limit
+                            and candidate not in visited and candidate not in queued):
+                        queued.append(candidate)
             known = {
                 r["source_observation"]["url"]: r["source_observation"].get(
                     "observed_at", ""
@@ -305,7 +330,7 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
                 for r in catalog["products"].values()
             }
             links = sorted(
-                discover(raw.decode("utf-8"), collection),
+                found,
                 key=lambda url: known.get(url, ""),
             )
             if refresh_url:

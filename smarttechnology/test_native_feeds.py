@@ -1,0 +1,92 @@
+import json
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+import native_feeds as native
+import daily_products as daily
+
+NOW = datetime(2026, 12, 17, 9, tzinfo=timezone.utc)
+
+class NativeFeedTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.state = Path(self.tmp.name)
+        self.workflow = {'platforms': ['facebook','instagram'], 'new_products_per_day': 10,
+            'inbox': {'asset_id':'123','business_id':'456'},
+            'asset_reuse_permission': {'status':'owner_confirmed'},
+            'pricing': {'automation_rules':[{'owner_approved':True,'currency':'IQD','min_source_price':'100000','markup_percent':'20','delivery_included':True}]},
+            'daily': {'enabled':True,'provider':'meta','meta':{'pilot_authorizations':{'facebook':{'owner_approved':True},'instagram':{'owner_approved':True}},
+                'channel_pilots':{n:{'passed':True,'intent_id':'pilot-'+n,'native_url':('https://facebook.com/123/posts/999' if n=='facebook' else 'https://www.instagram.com/p/example/')} for n in ['facebook','instagram']}}}}
+        self.products = {str(i):{'id':str(i),'source_observation':{'sku':'SKU'+str(i),'url':'https://www.jibalzone.com/ku/product/p'+str(i),
+            'observed_at':NOW.isoformat(),'availability':'in_stock','condition':'new','holds':[],
+            'selected_source_price':{'amount':'1000000','currency':'IQD'}}} for i in range(12)}
+        self.image=self.state/'poster.png';self.image.write_bytes(b'reviewed-poster')
+        self.snapshot={'observed_at':NOW.isoformat(),'asset_id':'123','business_id':'456','identity_verified':True,
+            'source_url':'https://business.facebook.com/latest/planner?asset_id=123&business_id=456',
+            'connections':['facebook','instagram'],'scheduling_available':True,'evidence':'Fixture selected Page and both destinations'}
+        self.save()
+        daily.atomic_json(self.state/'daily-ledger.json', {'schema_version':1,'intents':[{'id':'pilot-'+n,'provider':'meta','pilot':True,'network':n,'product_id':'pilot-'+n,'format':'feed','status':'published','native_url':self.workflow['daily']['meta']['channel_pilots'][n]['native_url'],'scheduled_at':'2026-12-16T12:00:00+03:00'} for n in ['facebook','instagram']]})
+        native.save_snapshot(self.state,self.snapshot,NOW)
+    def save(self):
+        daily.atomic_json(self.state/'workflow.json',self.workflow)
+        daily.atomic_json(self.state/'products.json',{'products':self.products})
+    def package(self,i='0',network='facebook'):
+        obs=self.products[i]['source_observation']
+        return {'product_id':i,'network':network,'format':'feed','caption':'Verified product',
+            'scheduled_at':'2026-12-17T12:25:00+03:00','media_path':str(self.image),
+            'media_review':{'passed':True,'sha256':daily.sha256(self.image)},
+            'source_fingerprint':daily.source_fingerprint(obs),'sale_price':daily.sale_price(obs,self.workflow)}
+    def test_ten_distinct_products_per_network_and_stories_do_not_spend_feed_capacity(self):
+        daily.atomic_json(self.state/'daily-ledger.json', {'schema_version':1,'intents':daily.read_ledger(self.state)['intents']+[{'id':'story','product_id':'story-product','network':'facebook','format':'story','status':'published','scheduled_at':'2026-12-17T12:00:00+03:00'}]})
+        for i in range(10):
+            for network in ['facebook','instagram']:native.reserve(self.state,self.package(str(i),network),NOW)
+        with self.assertRaisesRegex(ValueError,'Daily'):native.reserve(self.state,self.package('10'),NOW)
+        self.assertEqual(native.plan(self.state,NOW)['remaining_by_network'],{'facebook':0,'instagram':0})
+        self.assertEqual(len(daily.read_ledger(self.state)['intents']),23)
+    def test_shared_history_blocks_metricool_sku_alias_and_uncertain_restart(self):
+        ledger={'schema_version':1,'intents':daily.read_ledger(self.state)['intents']+[{'id':'old','product_id':'old-id','sku':'SKU0','network':'facebook','format':'feed','status':'published','provider':'metricool','scheduled_at':'2026-12-10T12:25:00+03:00'}]}
+        daily.atomic_json(self.state/'daily-ledger.json',ledger)
+        with self.assertRaisesRegex(ValueError,'already'):native.reserve(self.state,self.package(),NOW)
+        native.reserve(self.state,self.package('1'),NOW)
+        with self.assertRaisesRegex(ValueError,'already'):native.reserve(self.state,self.package('1'),NOW)
+        self.workflow['daily']['provider']='meta';self.save()
+        with self.assertRaisesRegex(ValueError,'Meta'):daily.reserve(self.state,self.package('2'),NOW)
+    def test_fresh_identity_media_price_pilot_and_window_remain_required(self):
+        with self.assertRaises(ValueError):native.save_snapshot(self.state,{**self.snapshot,'asset_id':'other'},NOW)
+        self.workflow['daily']['meta']['channel_pilots']={};self.save()
+        daily.atomic_json(self.state/'daily-ledger.json', {'schema_version':1,'intents':[]})
+        with self.assertRaisesRegex(ValueError,'pilot'):native.reserve(self.state,self.package(),NOW)
+        intent=native.reserve(self.state,self.package(),NOW,pilot=True)
+        with self.assertRaisesRegex(ValueError,'already|pilot'):native.reserve(self.state,self.package('1'),NOW,pilot=True)
+        with self.assertRaisesRegex(ValueError,'evidence'):native.result(self.state,intent['id'],{'status':'published'},NOW)
+        self.assertEqual(daily.read_ledger(self.state)['intents'][0]['status'],'uncertain')
+    def test_changed_price_media_stale_account_and_schedule_are_blocked_without_intents(self):
+        before = (self.state/'daily-ledger.json').read_bytes()
+        for change in [
+            {'sale_price': {'amount':'1','currency':'IQD','delivery_included':True}},
+            {'media_review': {'passed':True,'sha256':'wrong'}},
+            {'scheduled_at':'2026-12-17T12:05:00+03:00'},
+            {'scheduled_at':'2026-12-18T12:25:00+03:00'}]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                native.reserve(self.state,{**self.package(),**change},NOW)
+            self.assertEqual((self.state/'daily-ledger.json').read_bytes(),before)
+        daily.atomic_json(self.state/'meta-publishing.json',{**self.snapshot,'observed_at':'2026-12-16T09:00:00+00:00'})
+        with self.assertRaisesRegex(ValueError,'Fresh'):native.reserve(self.state,self.package(),NOW)
+        self.assertEqual((self.state/'daily-ledger.json').read_bytes(),before)
+
+    def test_receipt_matches_reserved_package_and_preserves_uncertainty(self):
+        intent=native.reserve(self.state,self.package(),NOW)
+        evidence={k:intent[k] for k in ['network','product_id','caption','scheduled_at']}
+        evidence.update(status='scheduled',verified=True,observed_at=NOW.isoformat(),asset_id='123',business_id='456',
+            source_url=self.snapshot['source_url'],matching_records=1,media_sha256=intent['media_review']['sha256'],record_reference='Native scheduled row 123')
+        path=self.state/'receipt.json';daily.atomic_json(path,evidence)
+        receipt={'status':'scheduled','evidence_path':str(path),'evidence_sha256':daily.sha256(path)}
+        self.assertEqual(native.result(self.state,intent['id'],receipt,NOW)['status'],'scheduled')
+        daily.atomic_json(path,{**evidence,'caption':'Different'})
+        with self.assertRaises(ValueError):native.result(self.state,intent['id'],{**receipt,'evidence_sha256':daily.sha256(path)},NOW)
+        daily.atomic_json(path,{**evidence,'status':'published','native_url':'https://facebook.com/123/posts/789'})
+        self.assertEqual(native.result(self.state,intent['id'],{**receipt,'status':'published','evidence_sha256':daily.sha256(path)},NOW)['status'],'published')
+        self.assertEqual(native.plan(self.state,NOW)['remaining_by_network']['facebook'],9)
+
+if __name__=='__main__':unittest.main()

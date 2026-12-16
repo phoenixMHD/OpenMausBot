@@ -23,6 +23,27 @@ COLLECTION = "https://www.jibalzone.com/ku/collection/laptops-computers"
 
 
 class CollectorTests(unittest.TestCase):
+    def test_pagination_finds_unseen_products_and_refreshes_later_pages(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            (state / 'workflow.json').write_text(json.dumps({'supplier_sources': [{'url': COLLECTION}]}))
+            later = URL + '-later'
+            calls = []
+            def fetch(url):
+                calls.append(url)
+                if url.endswith('robots.txt'): return b'User-agent: *\nAllow: /', 'text/plain'
+                if url == COLLECTION:
+                    return f'<a href="{URL}">a</a><a href="?page=2">next</a><a href="https://evil.test/?page=3">bad</a>'.encode(), 'text/html'
+                if url == COLLECTION + '?page=2':
+                    return f'<a href="{later}">b</a><a href="?page=2">loop</a>'.encode(), 'text/html'
+                if url in [URL, later]: return PRODUCT.replace('EX-16', 'LATER' if url == later else 'EX-16').encode(), 'text/html'
+                return b'\xff\xd8\xffexample', 'image/jpeg'
+            result = collector.collect(state, 2, fetch=fetch)
+            self.assertEqual(result['new_products'], 2)
+            self.assertEqual(calls.count(COLLECTION + '?page=2'), 1)
+            self.assertFalse(any('evil.test' in u for u in calls))
+            self.assertEqual(collector.collect(state, 1, fetch=fetch, refresh_url=later)['observed_products'], 1)
+
     def test_explicit_refresh_checks_only_the_requested_approved_product(self):
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder)

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launchVerificationServer, runControlOmb } from '../scripts/control-omb.ts';
-import { configureSpecialists, specialistDailyPrompt, customerCarePrompt } from './specialists.mjs';
+import { configureSpecialists, specialistDailyPrompt, customerCarePrompt, nativeDailyPrompt } from './specialists.mjs';
 import { browserSessionId } from '../server/browser-engine.ts';
 
 test('specialist setup preserves the saved session, business rules, other staff and rerun identity', { timeout: 90000 }, async () => {
@@ -111,4 +111,12 @@ test('manager delegates narrow jobs and validates evidence instead of doing thei
   assert.match(prompt,/Quota holds apply to publication/);
   assert.match(prompt,/prepared-feed-packages\.json/);
   assert.doesNotMatch(prompt,/Sol/);
+});
+
+
+test('native slots keep one product pair per run, independent inbox and strict shared history',()=>{
+  const prompt=nativeDailyPrompt('/state',{publisher:'publisher-id'});
+  assert.match(prompt,/publisher-id/);assert.match(prompt,/ONE distinct unposted/);
+  assert.match(prompt,/20–30 minutes/);assert.match(prompt,/Narin.s separate inbox/);
+  assert.match(prompt,/never repost an old product/);assert.match(prompt,/no ordinary routine may consume a pilot/);
 });
