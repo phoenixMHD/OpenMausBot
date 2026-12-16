@@ -809,6 +809,9 @@ if __name__ == '__main__':
     elif args.action == 'reconcile':
         result = reconcile(args.state, value or load(args.state / 'metricool.json', {}), now)
     else:
-        result = plan(args.state, now)
+        planner = plan
+        if load(args.state / 'workflow.json', {}).get('daily', {}).get('provider') == 'meta':
+            from native_feeds import plan as planner
+        result = planner(args.state, now)
         atomic_json(args.state / 'daily-report.json', result)
     print(json.dumps(result, ensure_ascii=False, indent=2))

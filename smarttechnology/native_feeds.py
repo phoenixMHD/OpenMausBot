@@ -63,7 +63,7 @@ def remaining(state, now):
     today = now.astimezone(ZoneInfo('Asia/Baghdad')).date()
     used = {n: set() for n in ['facebook', 'instagram']}
     for row in daily.read_ledger(state)['intents']:
-        if row.get('network') not in used or row.get('format', 'feed') != 'feed' or row['status'] == 'held':
+        if row.get('network') not in used or row.get('format', 'feed') != 'feed' or row['status'] in {'held', 'failed'}:
             continue
         at = row.get('scheduled_at') or row.get('created_at')
         if not at:

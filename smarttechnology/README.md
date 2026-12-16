@@ -520,7 +520,7 @@ same products, source refresh, reviewed image hashes, pricing rules, locked ledg
 and SKU/URL duplicate checks. Previously published, failed or uncertain feed
 products are blocked across both providers. Stories/Marketplace do not consume
 feed capacity. Counts are distinct products per network and Baghdad date;
-uncertain and failed reservations consume capacity rather than being retried.
+uncertain reservations consume capacity rather than being retried. An explicitly verified failure leaves that original product blocked, while allowing a different new product to fill the unused daily capacity.
 
 `employee_context.py` supplies `publishing_helper` and `publishing_identity`.
 Use `native_feeds.py snapshot|plan|reserve|result --state FOLDER`, with `--input`

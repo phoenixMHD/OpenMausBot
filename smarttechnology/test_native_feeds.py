@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -61,6 +63,24 @@ class NativeFeedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'already|pilot'):native.reserve(self.state,self.package('1'),NOW,pilot=True)
         with self.assertRaisesRegex(ValueError,'evidence'):native.result(self.state,intent['id'],{'status':'published'},NOW)
         self.assertEqual(daily.read_ledger(self.state)['intents'][0]['status'],'uncertain')
+    def test_existing_daily_cli_reports_the_selected_native_route_without_metricool_quota(self):
+        result = subprocess.run([sys.executable, str(Path(daily.__file__)), 'plan', '--state', str(self.state)], capture_output=True, text=True, check=True)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['provider'], 'meta')
+        self.assertEqual(report['daily_product_target'], 10)
+        self.assertEqual(report['remaining_by_network'], {'facebook':10,'instagram':10})
+
+    def test_explicit_failure_allows_a_different_product_but_never_retries_the_failed_one(self):
+        intent=native.reserve(self.state,self.package(),NOW)
+        proof={k:intent[k] for k in ['network','product_id','caption','scheduled_at']}
+        proof.update(status='failed',verified=True,observed_at=NOW.isoformat(),asset_id='123',business_id='456',
+            source_url=self.snapshot['source_url'],matching_records=1,media_sha256=intent['media_review']['sha256'],failure='Native record explicitly rejected')
+        path=self.state/'failure.json';daily.atomic_json(path,proof)
+        native.result(self.state,intent['id'],{'status':'failed','evidence_path':str(path),'evidence_sha256':daily.sha256(path)},NOW)
+        self.assertEqual(native.remaining(self.state,NOW)['facebook'],10)
+        with self.assertRaisesRegex(ValueError,'already'):native.reserve(self.state,self.package(),NOW)
+        self.assertEqual(native.reserve(self.state,self.package('1'),NOW)['status'],'uncertain')
+
     def test_changed_price_media_stale_account_and_schedule_are_blocked_without_intents(self):
         before = (self.state/'daily-ledger.json').read_bytes()
         for change in [
