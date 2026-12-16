@@ -357,7 +357,31 @@ The existing daily helper ranks products by readiness, remaining unposted channe
 
 `record-order` requires a known product, recorded enquiry, stable order ID, explicit owner confirmation/reference and hashed local evidence. Only owner-confirmed paid/fulfilled records count as paid orders. Missing supplier, delivery or other costs remain null and block the net-profit calculation. Existing `sales.json` records and owner notes are preserved. Customer messages, supplier costs and private evidence stay outside Git.
 
-Reply sending uses `reserve-reply` before one native Send and `reply-result` after native read-back. It lives in each enquiry's `reply_intents`, separate from product publication quotas. Every incoming-message fingerprint can have at most one reply intent, including failed/uncertain outcomes. Automatic sending requires `mode:reply_verified`, a passed pilot for that channel and the matching recorded owner-test reply with status sent. A controlled test requires the owner-approved exact channel/thread and an inbound message beginning SAMAN TEST. See the skill for input contracts and browser checks; no API keys, scheduler, new account connection or platform auto-greeting changes are needed.
+Reply sending uses `reserve-reply` before one native Send and `reply-result` after native read-back. It lives in each enquiry's `reply_intents`, separate from product publication quotas. Every incoming-message fingerprint can have at most one reply intent, including failed/uncertain outcomes. Automatic sending requires `mode:reply_verified` and either a passed channel pilot with the matching recorded owner-test reply marked sent, or the explicit owner authorization below. A controlled test requires the owner-approved exact channel/thread and an inbound message beginning SAMAN TEST. See the skill for input contracts and browser checks; no API keys, scheduler, new account connection or platform auto-greeting changes are needed.
+
+An owner may explicitly authorize genuine incoming replies without a controlled
+pilot. Record that decision separately in inbox.reply_authorizations[CHANNEL]
+with owner_approved:true, status:owner_authorized_untested, authorized_at and the
+authorization text. Do not manufacture a passed pilot. The first failed/uncertain
+real send holds further untested-channel sends until review; a verified sent result
+is native evidence, distinct from a controlled pilot. Other sending gates remain.
+
+Incoming timestamps come from hovering the exact message, not its read/seen image.
+message-time.mjs generates read-only target/capture scripts for the employee's
+existing browser tools. It rejects changed threads, non-unique text and lost hover.
+Pass the captured JSON to `daily_products.py incoming-time --state FOLDER --input
+CAPTURE.json`, then use message_at when recording the enquiry. Add the returned
+incoming_time_evidence_path and incoming_time_evidence_sha256 to reserve-reply.
+The helper supports exact dates, Today/Yesterday and uniquely anchored weekday
+times in inbox.timestamp_timezone (defaulting to the existing Baghdad timezone).
+An ambiguous weekday with no date anchor stays held. No stale conversation is
+made fresh by the time it was read. The 24-hour incoming window still applies.
+
+sorani-reply-cases.json contains synthetic conversational and safety fixtures,
+including matched-product follow-ups, unknown terms, opt-outs and duplicates.
+Model outputs and native acceptance records remain private and separate from
+commercial enquiry and sales metrics. Passing offline fixtures is not a live
+Instagram send or an unattended conversation acceptance.
 
 Direct-message replies require an incoming timestamp within 24 hours and fresh local observation within 15 minutes. Comments remain capture/draft-only. This deliberately uses no extended-window exceptions: https://developers.facebook.com/docs/messenger-platform/send-messages/ .
 

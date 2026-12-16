@@ -19,6 +19,7 @@ def employee_context(state, role):
         'role': role, 'state_folder': str(state),
         'workflow_path': str(state / 'workflow.json'),
         'daily_helper': workflow['daily']['script'],
+        'message_time_script': str(Path(workflow['daily']['script']).with_name('message-time.mjs')),
         'helper_usage': 'python3 DAILY_HELPER plan --state STATE_FOLDER; quote requires --product SAVED_ID; snapshot requires --input INPUT.json and validates canonical fields before saving metricool.json',
         'snapshot_fields': ['brand_id', 'identity_verified', 'observed_at', 'connections', 'quota', 'posts'],
         'brand': workflow.get('metricool_brand'),

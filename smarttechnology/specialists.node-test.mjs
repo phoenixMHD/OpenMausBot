@@ -83,6 +83,9 @@ test('specialist setup preserves the saved session, business rules, other staff 
     assert.match(extra.prompt,/Owner-test identity excludes sales metrics, not message handling/);
     assert.match(extra.prompt,/quote_evidence_path and quote_evidence_sha256/);
     assert.match(extra.prompt,/never the seen timestamp/);
+    assert.match(installedCareSkill.text,/message_time_script/);
+    assert.match(installedCareSkill.text,/owner_authorized_untested/);
+    assert.match(extra.prompt,/incoming_time_evidence_path/);
     assert.match(scans.find(row=>row.botId===saman.id).prompt,/Narin/);
     assert.ok((await api('routines')).routines.every(row=>!row.enabled));
     const accepted=JSON.parse(readFileSync(join(folder,'workflow.json')));

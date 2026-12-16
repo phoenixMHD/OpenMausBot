@@ -7,7 +7,7 @@ import json
 import re
 from collections import Counter, defaultdict
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from uuid import uuid4
@@ -75,12 +75,79 @@ def verify_reply_price(text, price):
     number = r'\d+(?:[,٬،]\d+)*(?:\.\d+)?'
     currency = r'IQD|USD|دینار|دينار|دولار|\$'
     names = {'IQD': 'IQD', 'دینار': 'IQD', 'دينار': 'IQD', 'USD': 'USD', 'دولار': 'USD', '$': 'USD'}
-    for pattern in [rf'(?P<amount>{number})\s*(?P<currency>{currency})(?!\w)',
+    for pattern in [rf'(?P<amount>{number})\s*(?P<currency>{currency})(?:ە|ی|اً|ا)?(?!\w)',
                     rf'(?<!\w)(?P<currency>{currency})\s*(?P<amount>{number})']:
         for match in re.finditer(pattern, text, re.IGNORECASE):
             amount = Decimal(match['amount'].translate(str.maketrans('', '', ',٬،')))
             if amount != Decimal(price['amount']) or names[match['currency'].upper()] != price['currency']:
                 raise ValueError('Reply price must use the verified selling amount and currency')
+
+
+def incoming_time(state, capture, now):
+    if not isinstance(capture, dict):
+        raise ValueError('Incoming time requires the observed message capture JSON')
+    inbox = load(state / 'workflow.json', {}).get('inbox', {})
+    verify_inbox_source(capture, inbox)
+    if (capture.get('method') != 'message_hover' or not recent(capture.get('observed_at'), now, 15)
+            or capture.get('url_before') != capture.get('source_url')
+            or capture.get('url_after') != capture.get('source_url')):
+        raise ValueError('Capture the exact message hover in one unchanged, freshly observed thread')
+    expected = '/latest/inbox/' + ('messenger' if capture['channel'] == 'facebook' else 'instagram_direct')
+    if urlparse(capture['source_url']).path.rstrip('/') != expected or not isinstance(capture.get('text'), str) or not capture['text'].strip():
+        raise ValueError('Incoming time requires the observed direct-message text and route')
+    label = capture.get('tooltip_text')
+    if not isinstance(label, str) or not 0 < len(label.strip()) <= 160:
+        raise ValueError('Read the visible message tooltip, not a read/seen marker')
+    label = label.strip()
+    zone = ZoneInfo(inbox.get('timestamp_timezone', 'Asia/Baghdad'))
+    local = now.astimezone(zone)
+    anchor = None
+    try:
+        stamp = datetime.fromisoformat(label.replace('Z', '+00:00'))
+    except ValueError:
+        stamp = None
+    if stamp is not None and stamp.tzinfo is None:
+        raise ValueError('An ISO message time needs its observed timezone')
+    if stamp is None:
+        for pattern in ['%d %B %Y, %H:%M', '%A, %d %B %Y %H:%M', '%B %d, %Y at %I:%M %p']:
+            try:
+                stamp = datetime.strptime(label, pattern).replace(tzinfo=zone)
+                break
+            except ValueError:
+                continue
+    relative = re.fullmatch(r'(Today|Yesterday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) (\d{1,2}):(\d{2})', label, re.IGNORECASE)
+    if stamp is None and relative:
+        day, hour, minute = relative.groups()
+        if int(hour) > 23 or int(minute) > 59:
+            raise ValueError('Invalid message tooltip clock time')
+        day = day.casefold()
+        if day in {'today', 'yesterday'}:
+            date = local.date() - timedelta(days=int(day == 'yesterday'))
+            stamp = datetime(date.year, date.month, date.day, int(hour), int(minute), tzinfo=zone)
+        else:
+            saved = next((r for r in load(state / 'sales.json', {}).get('enquiries', [])
+                if r.get('channel') == capture['channel'] and r.get('thread_id') == capture['thread_id']), {})
+            if not saved.get('message_at'):
+                raise ValueError('A weekday-only tooltip is ambiguous without a same-thread date anchor')
+            anchor = datetime.fromisoformat(saved['message_at'].replace('Z', '+00:00')).astimezone(zone)
+            weekday = [d.casefold() for d in calendar.day_name].index(day)
+            date = anchor.date() + timedelta(days=(weekday - anchor.weekday()) % 7)
+            stamp = datetime(date.year, date.month, date.day, int(hour), int(minute), tzinfo=zone)
+            if stamp < anchor:
+                stamp += timedelta(days=7)
+            if stamp > now or stamp + timedelta(days=7) <= now:
+                raise ValueError('Message weekday is ambiguous within the saved thread history; read its full date')
+    if stamp is None or stamp > now:
+        raise ValueError('No unambiguous incoming message date; do not use seen, activity or future timestamps')
+    result = {key: capture[key] for key in ['channel', 'thread_id', 'source_url', 'text',
+        'url_before', 'url_after', 'tooltip_text', 'method', 'observed_at']}
+    result.update(message_at=stamp.astimezone(timezone.utc).isoformat(),
+        timestamp_timezone=str(zone), anchor_at=anchor.isoformat() if anchor else None,
+        within_reply_window=recent(stamp.isoformat(), now, 24 * 60))
+    evidence = state / 'source-checks' / ('incoming-time-' + str(uuid4()) + '.json')
+    evidence.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    atomic_json(evidence, result)
+    return {**result, 'incoming_time_evidence_path': str(evidence), 'incoming_time_evidence_sha256': sha256(evidence)}
 
 
 @contextmanager
@@ -400,6 +467,7 @@ def reserve_reply(state, package, now, pilot=False):
         if any(r.get('inbound_fingerprint') in fingerprints or r['status'] == 'uncertain' for r in replies):
             raise ValueError('A reply already exists or is uncertain; reconcile it, never send again')
         prior = [r for e in sales['enquiries'] for r in e.get('reply_intents', [])]
+        authorization_basis = 'controlled_owner_pilot' if pilot else 'passed_channel_pilot'
         if pilot:
             test = inbox.get('controlled_test', {})
             if (test.get('owner_approved') is not True or test.get('channel') != row['channel']
@@ -408,10 +476,19 @@ def reserve_reply(state, package, now, pilot=False):
                 raise ValueError('No unused owner-account reply pilot for this exact test thread')
         else:
             accepted = inbox.get('reply_pilots', {}).get(row['channel'], {})
-            if (inbox.get('mode') not in {'reply_verified', 'owner_test_only'} or accepted.get('passed') is not True
-                    or not any(r['id'] == accepted.get('reply_intent_id') and r.get('pilot')
-                        and r['channel'] == row['channel'] and r['status'] == 'sent' for r in prior)):
-                raise ValueError('Automatic replies require a passed native channel reply pilot')
+            passed = accepted.get('passed') is True and any(r['id'] == accepted.get('reply_intent_id') and r.get('pilot')
+                and r['channel'] == row['channel'] and r['status'] == 'sent' for r in prior)
+            authorization = inbox.get('reply_authorizations', {}).get(row['channel'], {})
+            owner_authorized = (authorization.get('owner_approved') is True
+                and authorization.get('status') == 'owner_authorized_untested'
+                and bool(authorization.get('authorization')) and bool(authorization.get('authorized_at')))
+            if inbox.get('mode') not in {'reply_verified', 'owner_test_only'} or not (passed or owner_authorized):
+                raise ValueError('Automatic replies require a passed channel pilot or explicit owner authorization')
+            if not passed and owner_authorized:
+                channel_replies = [r for r in prior if r['channel'] == row['channel'] and not r.get('pilot')]
+                if not any(r['status'] == 'sent' for r in channel_replies) and channel_replies:
+                    raise ValueError('The first owner-authorized reply is uncertain or failed; review it before another send')
+                authorization_basis = 'owner_authorized_untested'
             if inbox.get('mode') == 'owner_test_only':
                 test = inbox.get('controlled_test', {})
                 if test.get('owner_approved') is not True or test.get('channel') != row['channel'] or test.get('thread_id') != row['thread_id']:
@@ -426,6 +503,16 @@ def reserve_reply(state, package, now, pilot=False):
         if (not row.get('draft') or package.get('text') != row['draft']
                 or package.get('inbound_fingerprint') != row['inbound_fingerprint']):
             raise ValueError('Use the unchanged saved draft for this exact incoming message')
+        time_path = Path(package.get('incoming_time_evidence_path', '')).resolve()
+        if (not time_path.is_relative_to(state.resolve()) or not time_path.is_file()
+                or time_path.stat().st_size > 64 * 1024 or package.get('incoming_time_evidence_sha256') != sha256(time_path)):
+            raise ValueError('A fresh unchanged incoming-time evidence file is required before replying')
+        timed = load(time_path, {})
+        if (not isinstance(timed, dict) or not recent(timed.get('observed_at'), now, 15)
+                or timed.get('source_url') != row['source_url'] or timed.get('method') != 'message_hover'
+                or timed.get('url_before') != row['source_url'] or timed.get('url_after') != row['source_url']
+                or inbound_fingerprint(timed) != canonical):
+            raise ValueError('Incoming-time evidence must match this exact message, thread and observed timestamp')
         if row.get('product_id'):
             product = load(state / 'products.json', {'products': {}})['products'].get(row['product_id'])
             hold = product_hold(product, workflow, now) if product else 'Unknown product'
@@ -445,6 +532,8 @@ def reserve_reply(state, package, now, pilot=False):
         reply = {'id': str(uuid4()), 'channel': row['channel'], 'thread_id': row['thread_id'],
             'source_url': row['source_url'], 'inbound_fingerprint': row['inbound_fingerprint'],
             'text': row['draft'], 'pilot': pilot, 'status': 'uncertain', 'created_at': now.isoformat(),
+            'authorization_basis': authorization_basis, 'incoming_time_evidence_path': str(time_path),
+            'incoming_time_evidence_sha256': package['incoming_time_evidence_sha256'],
             'history': [{'at': now.isoformat(), 'detail': 'Saved before one native Send action'}]}
         if row.get('product_id'):
             reply.update(quote_evidence_path=str(evidence), quote_evidence_sha256=package['quote_evidence_sha256'])
@@ -674,7 +763,7 @@ def reconcile(state, snapshot, now):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['prepare', 'plan', 'reserve', 'result', 'reconcile', 'record-enquiry', 'record-order', 'reserve-reply', 'reply-result', 'quote', 'snapshot', 'inbox-report'])
+    parser.add_argument('action', choices=['prepare', 'plan', 'reserve', 'result', 'reconcile', 'record-enquiry', 'record-order', 'reserve-reply', 'reply-result', 'quote', 'snapshot', 'inbox-report', 'incoming-time'])
     parser.add_argument('--state', type=Path, required=True)
     parser.add_argument('--input', type=Path)
     parser.add_argument('--intent')
@@ -683,7 +772,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
     value = load(args.input) if args.input else None
-    if args.action == 'inbox-report':
+    if args.action == 'incoming-time':
+        result = incoming_time(args.state, value, now)
+    elif args.action == 'inbox-report':
         result = save_inbox_report(args.state, value, now)
     elif args.action == 'snapshot':
         result = save_snapshot(args.state, value, now)
