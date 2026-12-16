@@ -571,3 +571,10 @@ reservations check those hashes and reject prior approvals without this proof.
 Visual source/cutout/poster review remains required: alpha coverage does not
 prove correct edges or absence of internal white panels. Hold defective assets;
 never substitute a white-backed photo or retry an already published product.
+
+A further native pilot requires a new explicit owner authorization: set the
+network's pilot_authorizations.replaces_intent_id to its most recent pilot,
+whose result must be withdrawn or explicitly failed, and record authorized_at.
+The authorization expires after one hour and can start only one different,
+previously unposted product. The old rows and duplicate blocks are preserved;
+scheduled, published and uncertain pilots cannot be replaced automatically.

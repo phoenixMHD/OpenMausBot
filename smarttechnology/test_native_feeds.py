@@ -77,6 +77,24 @@ class NativeFeedTests(unittest.TestCase):
         self.assertEqual(result['history'][0],intent['history'][0])
         with self.assertRaisesRegex(ValueError,'already'):native.reserve(self.state,self.package(),NOW)
 
+    def test_owner_can_authorize_one_new_product_pilot_after_withdrawal_without_erasing_history(self):
+        daily.atomic_json(self.state/'daily-ledger.json',{'schema_version':1,'intents':[]})
+        first=native.reserve(self.state,self.package(),NOW,pilot=True)
+        auth=self.workflow['daily']['meta']['pilot_authorizations']['facebook']
+        auth.update(replaces_intent_id=first['id'],authorized_at=NOW.isoformat())
+        self.save()
+        with self.assertRaisesRegex(ValueError,'unused'):native.reserve(self.state,self.package('1'),NOW,pilot=True)
+        ledger=daily.read_ledger(self.state);ledger['intents'][0]['status']='withdrawn'
+        daily.atomic_json(self.state/'daily-ledger.json',ledger)
+        auth['authorized_at']='2026-12-16T09:00:00+00:00';self.save()
+        with self.assertRaisesRegex(ValueError,'unused'):native.reserve(self.state,self.package('1'),NOW,pilot=True)
+        auth['authorized_at']=NOW.isoformat();self.save()
+        second=native.reserve(self.state,self.package('1'),NOW,pilot=True)
+        self.assertEqual(second['pilot_replaces_intent_id'],first['id'])
+        self.assertEqual(daily.read_ledger(self.state)['intents'][0],ledger['intents'][0])
+        with self.assertRaisesRegex(ValueError,'unused'):native.reserve(self.state,self.package('2'),NOW,pilot=True)
+        with self.assertRaisesRegex(ValueError,'already'):native.reserve(self.state,self.package(),NOW,pilot=True)
+
     def test_ten_distinct_products_per_network_and_stories_do_not_spend_feed_capacity(self):
         daily.atomic_json(self.state/'daily-ledger.json', {'schema_version':1,'intents':daily.read_ledger(self.state)['intents']+[{'id':'story','product_id':'story-product','network':'facebook','format':'story','status':'published','scheduled_at':'2026-12-17T12:00:00+03:00'}]})
         for i in range(10):

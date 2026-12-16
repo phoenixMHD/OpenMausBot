@@ -120,8 +120,12 @@ def reserve(state, package, now, pilot=False):
                 raise ValueError('Product already has a publication intent; never repost or retry it on another provider')
         route = workflow['daily'].get('meta', {})
         if pilot:
-            if (route.get('pilot_authorizations', {}).get(network, {}).get('owner_approved') is not True
-                    or any(r.get('provider') == 'meta' and r.get('pilot') and r['network'] == network for r in ledger['intents'])):
+            authorization = route.get('pilot_authorizations', {}).get(network, {})
+            previous = [r for r in ledger['intents'] if r.get('provider') == 'meta' and r.get('pilot') and r['network'] == network]
+            if (authorization.get('owner_approved') is not True or previous and (
+                    authorization.get('replaces_intent_id') != previous[-1]['id']
+                    or previous[-1]['status'] not in {'withdrawn','failed'}
+                    or not daily.recent(authorization.get('authorized_at'), now, 60))):
                 raise ValueError('No unused owner-authorized native scheduling pilot')
         elif not passed_pilot(state, network):
             raise ValueError('Native scheduling/publication pilot has not passed')
@@ -144,6 +148,8 @@ def reserve(state, package, now, pilot=False):
         intent = {**package, 'id':str(uuid4()), 'provider':'meta', 'sku':obs.get('sku'), 'source_url':obs['url'],
             'status':'uncertain', 'pilot':pilot, 'scheduled_at':stamp.astimezone(ZoneInfo('Asia/Baghdad')).isoformat(),
             'created_at':now.isoformat(), 'history':[{'at':now.isoformat(),'status':'uncertain','detail':'Reserved before one native Meta Schedule action'}]}
+        if pilot and previous:
+            intent['pilot_replaces_intent_id'] = previous[-1]['id']
         ledger['intents'].append(intent);atomic_json(state / 'daily-ledger.json', ledger)
         return intent
 
