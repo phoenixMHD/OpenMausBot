@@ -11,6 +11,33 @@ func image(_ path: String) throws -> CGImage {
     return result
 }
 
+func verifyCutout(_ product: CGImage) throws -> Double {
+    let width = product.width, height = product.height
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    let fraction = pixels.withUnsafeMutableBytes { bytes -> Double in
+        guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return 0 }
+        context.draw(product, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let data = bytes.bindMemory(to: UInt8.self)
+        var transparent = 0, foreground = 0, transparentBorder = 0, border = 0
+        for y in 0..<height {
+            for x in 0..<width {
+                let alpha = data[(y * width + x) * 4 + 3]
+                if alpha <= 8 { transparent += 1 }
+                if alpha >= 247 { foreground += 1 }
+                if x == 0 || y == 0 || x == width - 1 || y == height - 1 {
+                    border += 1
+                    if alpha <= 8 { transparentBorder += 1 }
+                }
+            }
+        }
+        guard foreground > 0, transparentBorder * 2 >= border else { return 0 }
+        return Double(transparent) / Double(width * height)
+    }
+    guard fraction >= 0.02 else { throw NSError(domain: "Product background removal is required: opaque photographs and white rectangular backdrops are rejected", code: 1, userInfo: [NSLocalizedDescriptionKey: "Product background removal is required: opaque photographs and white rectangular backdrops are rejected"]) }
+    return fraction
+}
+
 func text(_ value: String, _ rect: CGRect, _ size: CGFloat, _ bold: Bool = false) throws {
     let paragraph = NSMutableParagraphStyle()
     paragraph.alignment = .center
@@ -35,6 +62,7 @@ func text(_ value: String, _ rect: CGRect, _ size: CGFloat, _ bold: Bool = false
 do {
     guard CommandLine.arguments.count == 6 else { throw NSError(domain: "Use BACKGROUND CUTOUT LOGO PLAN OUTPUT", code: 1) }
     let background = try image(CommandLine.arguments[1]), product = try image(CommandLine.arguments[2]), logo = try image(CommandLine.arguments[3])
+    let transparentFraction = try verifyCutout(product)
     let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[4]))
     guard data.count <= 16384, let plan = try JSONSerialization.jsonObject(with: data) as? [String: Any],
           let headline = plan["headline"] as? String, let subline = plan["subline"] as? String,
@@ -101,7 +129,7 @@ do {
     guard let destination = CGImageDestinationCreateWithURL(URL(fileURLWithPath: output) as CFURL, UTType.png.identifier as CFString, 1, nil) else { throw NSError(domain: "Poster could not be saved", code: 1) }
     CGImageDestinationAddImage(destination, result, nil)
     guard CGImageDestinationFinalize(destination) else { throw NSError(domain: "Poster could not be saved", code: 1) }
-    print(String(data: try JSONSerialization.data(withJSONObject: ["path": output, "presentation": presentation, "width": 1080, "height": height, "safe_area_top": format == "story" ? 285 : 0, "safe_area_bottom": format == "story" ? 285 : 0, "requires_visual_review": true]), encoding: .utf8)!)
+    print(String(data: try JSONSerialization.data(withJSONObject: ["path": output, "background_removed": true, "transparent_fraction": transparentFraction, "presentation": presentation, "width": 1080, "height": height, "safe_area_top": format == "story" ? 285 : 0, "safe_area_bottom": format == "story" ? 285 : 0, "requires_visual_review": true]), encoding: .utf8)!)
 } catch {
     FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8)); exit(1)
 }

@@ -44,6 +44,24 @@ class CollectorTests(unittest.TestCase):
             self.assertFalse(any('evil.test' in u for u in calls))
             self.assertEqual(collector.collect(state, 1, fetch=fetch, refresh_url=later)['observed_products'], 1)
 
+    def test_unseen_products_across_collections_precede_known_refreshes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state=Path(folder); other=COLLECTION.replace('laptops-computers','tablets'); later=URL+'-tablet'
+            (state/'workflow.json').write_text(json.dumps({'supplier_sources':[{'url':COLLECTION},{'url':other}]}))
+            (state/'products.json').write_text(json.dumps({'schema_version':1,'products':{'old':{'id':'old','source_observation':{'url':URL,'sku':'EX-16','observed_at':'2000-01-01T00:00:00+00:00','prices':[]}}}}))
+            calls=[]
+            def fetch(url):
+                calls.append(url)
+                if url.endswith('robots.txt'):return b'User-agent: *\nAllow: /','text/plain'
+                if url in [COLLECTION,other]:return f'<a href="{URL if url==COLLECTION else later}">product</a>'.encode(),'text/html'
+                if url in [URL,later]:return PRODUCT.replace('EX-16','TABLET' if url==later else 'EX-16').encode(),'text/html'
+                return b'\xff\xd8\xffexample','image/jpeg'
+            self.assertEqual(collector.collect(state,1,fetch=fetch)['new_products'],1)
+            catalog=json.loads((state/'products.json').read_text())['products']; row=next(p for p in catalog.values() if p['source_observation']['url']==later)
+            self.assertEqual(row['source_observation']['collection_url'],other)
+            calls.clear();collector.collect(state,1,fetch=fetch,refresh_url=later)
+            self.assertIn(other,calls);self.assertNotIn(COLLECTION,calls)
+
     def test_explicit_refresh_checks_only_the_requested_approved_product(self):
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder)

@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 from collect_products import atomic_json, collect
-from daily_products import load, locked, product_hold, read_ledger, recent, sale_price, sha256, source_fingerprint
+from daily_products import load, locked, product_hold, read_ledger, recent, sale_price, sha256, source_fingerprint, validate_background_removal
 
 
 ROUTES = {'facebook_story': ('facebook', 'story'), 'instagram_story': ('instagram', 'story'),
@@ -120,6 +120,7 @@ def reserve(state, package, now, pilot=False):
         if (not media.is_relative_to(state.resolve()) or not media.is_file() or media.stat().st_size > 20 * 1024 * 1024
                 or review.get('passed') is not True or review.get('sha256') != sha256(media)):
             raise ValueError('Use unchanged reviewed media from this employee folder')
+        validate_background_removal(state, media, review)
         if format == 'story':
             with media.open('rb') as image:
                 header = image.read(24)

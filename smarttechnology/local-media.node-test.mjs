@@ -74,3 +74,16 @@ print("\\(partial) \\(white) \\(blue) \\(accessory)")
     assert.equal(accessory, 300, 'separate accessory is unchanged');
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
+
+
+test('pale silver product bodies are not flood-filled as white background', { skip: process.platform !== 'darwin', timeout: 120000 }, () => {
+  const folder = mkdtempSync(join(tmpdir(), 'saman-silver-'));
+  try {
+    const source = join(folder, 'source.png');
+    writeFileSync(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFAAAAA8CAIAAAB+RarbAAAAZklEQVR4nO3PQREAIRADQfxbRQQn4X5QyfYomF5nWOv1wO2A2wNuD7g94PZ+wDswYGBg4KiAgYGBowIGBgaOChgYGDgqYGBg4KiAgYGBowIGBgaOChgYeDC4L+D2gNsDbg+4vXHgD/iX2FzGtU4gAAAAAElFTkSuQmCC', 'base64'));
+    const result = prepareProductImage(source, source, join(folder, 'scene.png'), source);
+    assert.equal(result.isolation_method, 'border_connected_white_background');
+    assert.equal(result.cutout_width, 60);
+    assert.equal(result.cutout_height, 40);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});

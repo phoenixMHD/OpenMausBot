@@ -548,3 +548,26 @@ owner notes are preserved. Exact-product quotes also find approved later pages.
 A finite supplier catalogue cannot sustain ten never-repeated new products
 indefinitely; report stock/media/pricing/supply shortfalls without fabricating
 inventory. No new supplier or commercial rule is silently added.
+
+
+Collection discovery merges candidates from all configured approved supplier
+collections before spending the product-fetch batch. Unseen URLs come first,
+then unposted known products before previously used ones. Each observation keeps
+its collection URL/page so an exact-product quote can recheck membership on that
+page without scanning unrelated collections. A missing/moved item remains held
+until approved collection membership is found again. No arbitrary navigation
+links or foreign suppliers are automatically added.
+
+
+### Mandatory product background removal
+
+Opaque catalogue-photo fallback is disabled. Both studio and catalogue posters
+require foreground pixels and at least 2% genuinely transparent pixels, with at
+least half the product-image perimeter transparent. The native renderer refuses
+opaque photos before writing a poster. Its output includes cutout_path,
+cutout_sha256, media_sha256, background_removed and transparent_fraction. Keep
+that exact output in media_review.render_receipt. Feed, Story and Marketplace
+reservations check those hashes and reject prior approvals without this proof.
+Visual source/cutout/poster review remains required: alpha coverage does not
+prove correct edges or absence of internal white panels. Hold defective assets;
+never substitute a white-backed photo or retry an already published product.

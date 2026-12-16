@@ -278,27 +278,37 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
             select_source_price(row["source_observation"], policy)
         stamp = datetime.now(timezone.utc).isoformat()
         results, errors, added, attempted = [], [], 0, 0
+        known = {r["source_observation"]["url"]: r["source_observation"] for r in catalog["products"].values()}
+        cached = known.get(refresh_url, {})
+        if refresh_url and cached.get("collection_url") in {s["url"] for s in sources}:
+            sources = [s for s in sources if s["url"] == cached["collection_url"]]
+        robots = RobotFileParser()
+        robots.parse(fetch("https://www.jibalzone.com/robots.txt")[0].decode("utf-8").splitlines())
+
+        def page(url):
+            checked_url(url)
+            if not robots.can_fetch(AGENT, url):
+                raise ValueError("Supplier robots policy disallows this URL")
+            return fetch(url)
+
+        page_limit = workflow.get("collector", {}).get("max_collection_pages", 10)
+        if type(page_limit) is not int or not 1 <= page_limit <= 50:
+            raise ValueError("Choose a collection page budget of 1–50")
+        candidates = {}
         for source in sources:
             collection = checked_url(source["url"])
             if not urlsplit(collection).path.startswith("/ku/collection/"):
                 raise ValueError("Use an approved collection URL")
-            robots = RobotFileParser()
-            robots.parse(
-                fetch("https://www.jibalzone.com/robots.txt")[0]
-                .decode("utf-8")
-                .splitlines()
-            )
-
-            def page(url, robots=robots):
-                checked_url(url)
-                if not robots.can_fetch(AGENT, url):
-                    raise ValueError("Supplier robots policy disallows this URL")
-                return fetch(url)
-
-            queued, visited, found = [collection], set(), []
-            page_limit = workflow.get("collector", {}).get("max_collection_pages", 10)
-            if type(page_limit) is not int or not 1 <= page_limit <= 50:
-                raise ValueError("Choose a collection page budget of 1–50")
+            queued, visited = [collection], set()
+            hint = cached.get("collection_page")
+            if hint and cached.get("collection_url") == collection:
+                hint = checked_url(hint)
+                if urlsplit(hint).path == urlsplit(collection).path:
+                    query = parse_qs(urlsplit(hint).query)
+                    if not query or (set(query) == {"page"} and len(query["page"]) == 1
+                            and query["page"][0].isascii() and query["page"][0].isdigit()
+                            and 1 <= int(query["page"][0]) <= page_limit):
+                        queued.insert(0, hint)
             while queued and len(visited) < page_limit:
                 current = queued.pop(0)
                 if current in visited:
@@ -309,97 +319,99 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
                     raise ValueError("Collection did not return HTML")
                 html = raw.decode("utf-8")
                 for link in discover(html, current):
-                    if link not in found:
-                        found.append(link)
-                parser = ProductHTML(); parser.feed(html)
+                    candidates.setdefault(link, (collection, current))
+                if refresh_url in candidates:
+                    break
+                parser = ProductHTML()
+                parser.feed(html)
                 for link in parser.links:
                     try:
                         candidate = checked_url(urljoin(current, link))
                     except ValueError:
                         continue
-                    parts = urlsplit(candidate); query = parse_qs(parts.query)
+                    parts = urlsplit(candidate)
+                    query = parse_qs(parts.query)
                     if (parts.path == urlsplit(collection).path and set(query) == {"page"}
                             and len(query["page"]) == 1 and query["page"][0].isascii()
                             and query["page"][0].isdigit() and 1 <= int(query["page"][0]) <= page_limit
                             and candidate not in visited and candidate not in queued):
                         queued.append(candidate)
-            known = {
-                r["source_observation"]["url"]: r["source_observation"].get(
-                    "observed_at", ""
-                )
-                for r in catalog["products"].values()
-            }
-            links = sorted(
-                found,
-                key=lambda url: known.get(url, ""),
-            )
-            if refresh_url:
-                if checked_url(refresh_url) not in links:
-                    raise ValueError("Refresh product is absent from the approved collection")
-                links = [refresh_url]
-            for url in links[: max_products - attempted]:
-                attempted += 1
-                try:
-                    raw, content_type = page(url)
-                    if content_type != "text/html":
-                        raise ValueError("Product did not return HTML")
-                    observation = parse_product(raw.decode("utf-8"), url) | {
-                        "observed_at": stamp,
-                        "source_sha256": hashlib.sha256(raw).hexdigest(),
-                    }
-                    if observation["image_url"]:
-                        try:
-                            data, mime = page(observation["image_url"])
-                            extensions = {
-                                "image/jpeg": ".jpg",
-                                "image/png": ".png",
-                                "image/webp": ".webp",
-                            }
-                            if mime not in extensions or not (
-                                data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n"))
-                                or data.startswith(b"RIFF")
-                                and data[8:12] == b"WEBP"
-                            ):
-                                raise ValueError(
-                                    "Source image is not a supported image file"
-                                )
-                            directory = state / "source-images"
-                            directory.mkdir(exist_ok=True, mode=0o700)
-                            image = directory / (
-                                hashlib.sha256(data).hexdigest() + extensions[mime]
-                            )
-                            if not image.exists():
-                                image.write_bytes(data)
-                                image.chmod(0o600)
-                            observation["local_image"] = str(image)
-                        except (OSError, ValueError) as error:
-                            observation["holds"].append("source_image_unavailable")
-                            errors.append(
-                                {
-                                    "url": observation["image_url"],
-                                    "error_type": type(error).__name__,
-                                    "error": str(error)[:300],
-                                }
-                            )
-                    select_source_price(observation, policy)
-                    key = hashlib.sha256(
-                        ("jibalzone:" + (observation["sku"] or url)).encode()
-                    ).hexdigest()[:24]
-                    previous = catalog["products"].get(key, {})
-                    added += not bool(previous)
-                    catalog["products"][key] = previous | {
-                        "id": key,
-                        "source_observation": observation,
-                    }
-                    results.append({"id": key, "source_observation": observation})
-                except (OSError, ValueError) as error:
-                    errors.append(
-                        {
-                            "url": url,
-                            "error_type": type(error).__name__,
-                            "error": str(error)[:300],
+            if refresh_url in candidates:
+                break
+        ledger_file = state / "daily-ledger.json"
+        intents = json.loads(ledger_file.read_text()).get("intents", []) if ledger_file.exists() else []
+        used_ids = {r.get("product_id") for r in intents if r.get("format", "feed") == "feed" and r["status"] != "held"}
+        used_urls = {r["source_observation"]["url"] for r in catalog["products"].values() if r.get("id") in used_ids}
+        links = sorted(candidates, key=lambda url: (url in known, url in used_urls, known.get(url, {}).get("observed_at", "")))
+        if refresh_url:
+            if checked_url(refresh_url) not in candidates:
+                raise ValueError("Refresh product is absent from the approved collection")
+            links = [refresh_url]
+        for url in links[:max_products]:
+            attempted += 1
+            try:
+                raw, content_type = page(url)
+                if content_type != "text/html":
+                    raise ValueError("Product did not return HTML")
+                observation = parse_product(raw.decode("utf-8"), url) | {
+                    "observed_at": stamp,
+                    "source_sha256": hashlib.sha256(raw).hexdigest(),
+                    "collection_url": candidates[url][0],
+                    "collection_page": candidates[url][1],
+                }
+                if observation["image_url"]:
+                    try:
+                        data, mime = page(observation["image_url"])
+                        extensions = {
+                            "image/jpeg": ".jpg",
+                            "image/png": ".png",
+                            "image/webp": ".webp",
                         }
-                    )
+                        if mime not in extensions or not (
+                            data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n"))
+                            or data.startswith(b"RIFF")
+                            and data[8:12] == b"WEBP"
+                        ):
+                            raise ValueError(
+                                "Source image is not a supported image file"
+                            )
+                        directory = state / "source-images"
+                        directory.mkdir(exist_ok=True, mode=0o700)
+                        image = directory / (
+                            hashlib.sha256(data).hexdigest() + extensions[mime]
+                        )
+                        if not image.exists():
+                            image.write_bytes(data)
+                            image.chmod(0o600)
+                        observation["local_image"] = str(image)
+                    except (OSError, ValueError) as error:
+                        observation["holds"].append("source_image_unavailable")
+                        errors.append(
+                            {
+                                "url": observation["image_url"],
+                                "error_type": type(error).__name__,
+                                "error": str(error)[:300],
+                            }
+                        )
+                select_source_price(observation, policy)
+                key = hashlib.sha256(
+                    ("jibalzone:" + (observation["sku"] or url)).encode()
+                ).hexdigest()[:24]
+                previous = catalog["products"].get(key, {})
+                added += not bool(previous)
+                catalog["products"][key] = previous | {
+                    "id": key,
+                    "source_observation": observation,
+                }
+                results.append({"id": key, "source_observation": observation})
+            except (OSError, ValueError) as error:
+                errors.append(
+                    {
+                        "url": url,
+                        "error_type": type(error).__name__,
+                        "error": str(error)[:300],
+                    }
+                )
         directory = state / "observations"
         directory.mkdir(exist_ok=True, mode=0o700)
         atomic_json(

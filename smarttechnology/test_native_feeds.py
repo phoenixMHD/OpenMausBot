@@ -24,12 +24,18 @@ class NativeFeedTests(unittest.TestCase):
             'observed_at':NOW.isoformat(),'availability':'in_stock','condition':'new','holds':[],
             'selected_source_price':{'amount':'1000000','currency':'IQD'}}} for i in range(12)}
         self.image=self.state/'poster.png';self.image.write_bytes(b'reviewed-poster')
+        self.cutout = self.state/'cutout.png'; self.cutout.write_bytes(b'fixture-transparent-cutout')
         self.snapshot={'observed_at':NOW.isoformat(),'asset_id':'123','business_id':'456','identity_verified':True,
             'source_url':'https://business.facebook.com/latest/planner?asset_id=123&business_id=456',
             'connections':['facebook','instagram'],'scheduling_available':True,'evidence':'Fixture selected Page and both destinations'}
         self.save()
         daily.atomic_json(self.state/'daily-ledger.json', {'schema_version':1,'intents':[{'id':'pilot-'+n,'provider':'meta','pilot':True,'network':n,'product_id':'pilot-'+n,'format':'feed','status':'published','native_url':self.workflow['daily']['meta']['channel_pilots'][n]['native_url'],'scheduled_at':'2026-12-16T12:00:00+03:00'} for n in ['facebook','instagram']]})
         native.save_snapshot(self.state,self.snapshot,NOW)
+    def render_receipt(self):
+        return {'background_removed':True,'transparent_fraction':0.3,
+            'cutout_path':str(self.cutout),'cutout_sha256':daily.sha256(self.cutout),
+            'media_sha256':daily.sha256(self.image)}
+
     def save(self):
         daily.atomic_json(self.state/'workflow.json',self.workflow)
         daily.atomic_json(self.state/'products.json',{'products':self.products})
@@ -37,8 +43,39 @@ class NativeFeedTests(unittest.TestCase):
         obs=self.products[i]['source_observation']
         return {'product_id':i,'network':network,'format':'feed','caption':'Verified product',
             'scheduled_at':'2026-12-17T12:25:00+03:00','media_path':str(self.image),
-            'media_review':{'passed':True,'sha256':daily.sha256(self.image)},
+            'media_review':{'passed':True,'sha256':daily.sha256(self.image),'render_receipt':self.render_receipt()},
             'source_fingerprint':daily.source_fingerprint(obs),'sale_price':daily.sale_price(obs,self.workflow)}
+    def test_old_opaque_artwork_approval_is_rejected_without_reserving(self):
+        package = self.package()
+        package['media_review'].pop('render_receipt', None)
+        before = (self.state/'daily-ledger.json').read_bytes()
+        with self.assertRaisesRegex(ValueError, 'background removal'):
+            native.reserve(self.state, package, NOW)
+        self.assertEqual((self.state/'daily-ledger.json').read_bytes(), before)
+
+    def test_cutout_and_render_proof_cannot_be_changed_or_reused(self):
+        package = self.package()
+        proof = package['media_review']['render_receipt']
+        for change in [{'background_removed':False},{'transparent_fraction':0},{'media_sha256':'wrong'},{'cutout_sha256':'wrong'}]:
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError,'background removal'):
+                daily.validate_background_removal(self.state,self.image,{**package['media_review'],'render_receipt':{**proof,**change}})
+        self.cutout.write_bytes(b'changed-mask')
+        with self.assertRaisesRegex(ValueError,'background removal'):
+            daily.validate_background_removal(self.state,self.image,package['media_review'])
+
+    def test_owner_withdrawal_preserves_history_and_permanent_duplicate_block(self):
+        intent=native.reserve(self.state,self.package(),NOW)
+        proof={k:intent[k] for k in ['network','product_id','caption','scheduled_at']}
+        proof.update(status='withdrawn',verified=True,observed_at=NOW.isoformat(),asset_id='123',business_id='456',
+            source_url=self.snapshot['source_url'],matching_records=1,media_sha256=intent['media_review']['sha256'],
+            native_url='https://facebook.com/123/posts/789',owner_requested=True,removed=True,removal_method='recycle_bin')
+        path=self.state/'withdrawal.json';daily.atomic_json(path,proof)
+        receipt={'status':'withdrawn','evidence_path':str(path),'evidence_sha256':daily.sha256(path)}
+        result=native.result(self.state,intent['id'],receipt,NOW)
+        self.assertEqual(result['status'],'withdrawn')
+        self.assertEqual(result['history'][0],intent['history'][0])
+        with self.assertRaisesRegex(ValueError,'already'):native.reserve(self.state,self.package(),NOW)
+
     def test_ten_distinct_products_per_network_and_stories_do_not_spend_feed_capacity(self):
         daily.atomic_json(self.state/'daily-ledger.json', {'schema_version':1,'intents':daily.read_ledger(self.state)['intents']+[{'id':'story','product_id':'story-product','network':'facebook','format':'story','status':'published','scheduled_at':'2026-12-17T12:00:00+03:00'}]})
         for i in range(10):

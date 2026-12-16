@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve, extname } from 'node:path';
@@ -24,7 +25,8 @@ export function renderPoster(background, cutout, logo, planPath, output) {
   const plan = validatePoster(JSON.parse(readFileSync(planPath, 'utf8')));
   const result = spawnSync(nativeMediaTool('render-poster.swift'), [background, cutout, logo, planPath, output].map(path => resolve(path)), { encoding: 'utf8', timeout: 90000 });
   if (result.error || result.status !== 0) throw new Error(`Poster held: ${result.error?.message ?? result.stderr.slice(-1200)}`);
-  return { ...JSON.parse(result.stdout), price: plan.price, native_text_rendering: true, product_redrawn: false, published: false };
+  const sha256 = path => createHash('sha256').update(readFileSync(path)).digest('hex');
+  return { ...JSON.parse(result.stdout), cutout_path: resolve(cutout), cutout_sha256: sha256(cutout), media_sha256: sha256(output), price: plan.price, native_text_rendering: true, product_redrawn: false, published: false };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

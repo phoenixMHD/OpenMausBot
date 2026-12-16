@@ -135,6 +135,7 @@ def reserve(state, package, now, pilot=False):
             raise ValueError('Use the reviewed image in the private working folder')
         if package.get('media_review', {}).get('passed') is not True or package['media_review'].get('sha256') != daily.sha256(path):
             raise ValueError('Reviewed media changed or was not accepted')
+        daily.validate_background_removal(state, path, package['media_review'])
         if package.get('format') != 'feed' or not package.get('caption', '').strip() or len(package['caption']) > 2200:
             raise ValueError('A reviewed image-feed caption is required')
         stamp = datetime.fromisoformat(package['scheduled_at'])
@@ -151,7 +152,7 @@ def result(state, intent_id, receipt, now):
     with daily.locked(state):
         ledger = daily.read_ledger(state);row = next(r for r in ledger['intents'] if r['id'] == intent_id)
         if row.get('provider') != 'meta': raise ValueError('Use the original provider to reconcile this existing intent')
-        if row['status'] == 'published': return row
+        if row['status'] == 'published' and receipt.get('status') != 'withdrawn': return row
         evidence = Path(receipt.get('evidence_path', '')).resolve()
         if (not evidence.is_relative_to(state.resolve()) or not evidence.is_file() or evidence.stat().st_size > 65536
                 or daily.sha256(evidence) != receipt.get('evidence_sha256')):
@@ -163,10 +164,13 @@ def result(state, intent_id, receipt, now):
                 or proof.get('media_sha256') != row['media_review']['sha256'] or proof.get('matching_records') != 1):
             raise ValueError('Native receipt must match the exact reserved account, product, media, caption and schedule')
         status = receipt.get('status')
-        if status not in {'scheduled','published','failed','uncertain'} or proof.get('status') != status:
+        if status not in {'scheduled','published','failed','uncertain','withdrawn'} or proof.get('status') != status:
             raise ValueError('Record the actual native outcome; timeouts remain uncertain')
         if status == 'scheduled' and not proof.get('record_reference'): raise ValueError('Read back the exact native scheduled record')
-        if status == 'published':
+        if status == 'withdrawn' and (proof.get('owner_requested') is not True or proof.get('removed') is not True
+                or proof.get('removal_method') not in {'recycle_bin','deleted','archived'}):
+            raise ValueError('Owner-requested removal and actual native removal evidence are required')
+        if status in {'published','withdrawn'}:
             if not native_url(proof.get('native_url'), row['network']):
                 raise ValueError('A verified native publication URL is required')
             row['native_url'] = proof['native_url']

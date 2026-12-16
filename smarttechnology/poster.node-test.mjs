@@ -24,14 +24,25 @@ test('ambiguous currency, unquoted delivery, overflow and multiline text are hel
   assert.throws(() => validatePoster({ ...plan, specifications: [] }), /three verified/);
 });
 
+test('opaque product photographs are held before any poster is saved', { skip: process.platform !== 'darwin', timeout: 120000 }, () => {
+  const folder = mkdtempSync(join(tmpdir(), 'saman-opaque-'));
+  try {
+    const source = join(folder, 'source.png'), file = join(folder, 'plan.json'), output = join(folder, 'poster.png');
+    writeFileSync(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7d0AAAAASUVORK5CYII=', 'base64'));
+    writeFileSync(file, JSON.stringify({ ...plan, presentation: 'catalogue' }));
+    assert.throws(() => renderPoster(source, source, source, file, output), /background removal/);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
 test('native poster renders Sorani and preserves an existing output', { skip: process.platform !== 'darwin', timeout: 120000 }, () => {
   const folder = mkdtempSync(join(tmpdir(), 'saman-poster-'));
   try {
     const source = join(folder, 'source.png'), file = join(folder, 'plan.json'), output = join(folder, 'poster.png');
-    writeFileSync(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7d0AAAAASUVORK5CYII=', 'base64'));
+    writeFileSync(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFAAAAA8CAYAAADxJz2MAAAAaklEQVR4nO3QQQ3AMBDAsEIciMIp541EP7k5Ugh4LUmSJEnS5J593r8MECDA9AABAkwPECDA9AABAkwPECDA9AABAkwPECDA9AABAkwPECDA9AABAkwPECDA9AABAkwPEOBAQEmSJEm60gf3HjFwiC28yAAAAABJRU5ErkJggg==', 'base64'));
     writeFileSync(file, JSON.stringify(plan));
     const report = renderPoster(source, source, source, file, output);
     assert.equal(report.width, 1080); assert.equal(report.height, 1350);
+    assert.equal(report.background_removed, true); assert.ok(report.transparent_fraction >= 0.02);
     assert.equal(report.product_redrawn, false); assert.equal(report.published, false);
     assert.throws(() => renderPoster(source, source, source, file, output), /new PNG/);
     writeFileSync(file, JSON.stringify({ ...plan, format: 'story' }));

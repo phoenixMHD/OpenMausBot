@@ -39,13 +39,19 @@ class DailyProductsTests(unittest.TestCase):
         (self.state / 'media').mkdir()
         self.image = self.state / 'media/product.jpg'
         self.image.write_bytes(b'test-reviewed-media')
+        self.cutout = self.state/'cutout.png'; self.cutout.write_bytes(b'fixture-transparent-cutout')
         self.package = {'product_id': 'sku1', 'network': 'facebook', 'format': 'feed',
             'caption': 'Verified product details', 'scheduled_at': '2026-12-12T12:05:00+03:00',
             'media_path': str(self.image), 'media_url': 'https://static.metricool.com/common/test.jpg',
-            'media_review': {'passed': True, 'sha256': daily.sha256(self.image)},
+            'media_review': {'passed': True, 'sha256': daily.sha256(self.image), 'render_receipt': self.render_receipt()},
             'source_fingerprint': daily.source_fingerprint(self.product['source_observation']),
             'sale_price': {'amount': '6353999', 'currency': 'IQD', 'delivery_included': True}}
         self.save()
+
+    def render_receipt(self):
+        return {'background_removed':True,'transparent_fraction':0.3,
+            'cutout_path':str(self.cutout),'cutout_sha256':daily.sha256(self.cutout),
+            'media_sha256':daily.sha256(self.image)}
 
     def save(self):
         for name, obj in [('workflow', self.workflow), ('products', {'products': {'sku1': self.product}}), ('metricool', self.snapshot)]:
@@ -166,6 +172,7 @@ class DailyProductsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'reviewed media'):
             daily.reserve(self.state, self.package, NOW)
         self.package['media_review']['sha256'] = daily.sha256(self.image)
+        self.package['media_review']['render_receipt'] = self.render_receipt()
         self.snapshot['brand_id'] = 'other-brand'
         self.save()
         with self.assertRaisesRegex(ValueError, 'identity'):

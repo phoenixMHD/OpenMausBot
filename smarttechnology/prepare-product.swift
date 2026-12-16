@@ -35,7 +35,7 @@ func whiteCatalogueCutout(_ source: CGImage) -> CGImage? {
         guard border.filter({ white($0) }).count * 100 >= border.count * 95 else { return nil }
         var queue = [Int32]()
         func add(_ index: Int) {
-            if data[index * 4 + 3] > 0 && white(index, minimum: 230, spread: 18) {
+            if data[index * 4 + 3] > 0 && white(index) {
                 data[index * 4 + 3] = 0
                 queue.append(Int32(index))
             }
@@ -49,6 +49,26 @@ func whiteCatalogueCutout(_ source: CGImage) -> CGImage? {
             if index >= width { add(index - width) }
             if index + width < width * height { add(index + width) }
         }
+        var edgePixels = Set<Int>()
+        for item in queue {
+            let index = Int(item), x = index % width, y = index / width
+            for ny in max(0, y - 1)...min(height - 1, y + 1) {
+                for nx in max(0, x - 1)...min(width - 1, x + 1) {
+                    let neighbour = ny * width + nx
+                    if data[neighbour * 4 + 3] == 255 && white(neighbour, minimum: 230, spread: 18) {
+                        var darkness = 0
+                        for ey in max(0, ny - 1)...min(height - 1, ny + 1) {
+                            for ex in max(0, nx - 1)...min(width - 1, nx + 1) {
+                                let p = (ey * width + ex) * 4
+                                if data[p + 3] == 255 { darkness = max(darkness, 255 - Int(min(data[p], data[p + 1], data[p + 2]))) }
+                            }
+                        }
+                        if darkness >= 60 { edgePixels.insert(neighbour) }
+                    }
+                }
+            }
+        }
+        queue.append(contentsOf: edgePixels.sorted().map { Int32($0) })
         for item in queue {
             let index = Int(item)
             let offset = index * 4

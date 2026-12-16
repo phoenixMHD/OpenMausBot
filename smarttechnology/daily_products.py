@@ -28,6 +28,20 @@ def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def validate_background_removal(state, media, review):
+    proof = review.get('render_receipt') or {}
+    cutout = Path(proof.get('cutout_path', '')).resolve()
+    fraction = proof.get('transparent_fraction')
+    if (proof.get('background_removed') is not True
+            or type(fraction) not in (int, float) or not 0.02 <= fraction < 1
+            or proof.get('media_sha256') != sha256(media)
+            or not cutout.is_relative_to(state.resolve()) or not cutout.is_file()
+            or cutout == media.resolve() or cutout.suffix.lower() != '.png'
+            or cutout.stat().st_size > 20 * 1024 * 1024
+            or proof.get('cutout_sha256') != sha256(cutout)):
+        raise ValueError('Verified background removal and unchanged cut-out/render receipt are required; old opaque artwork is held')
+
+
 def source_fingerprint(observation):
     fields = ['url', 'sku', 'title', 'specifications', 'condition', 'availability', 'selected_source_price', 'image_url', 'local_image']
     stable = {key: observation.get(key) for key in fields}
@@ -696,6 +710,7 @@ def reserve(state, package, now, pilot=False):
         review = package.get('media_review') or {}
         if review.get('passed') is not True or review.get('sha256') != sha256(path):
             raise ValueError('The reviewed media changed or was not accepted')
+        validate_background_removal(state, path, review)
         if not package.get('media_url', '').startswith('https://static.metricool.com/'):
             raise ValueError('A verified Metricool-hosted media upload is required')
         if package.get('format') != 'feed' or path.suffix.lower() not in {'.jpg', '.jpeg', '.png'}:

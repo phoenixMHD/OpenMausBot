@@ -19,6 +19,7 @@ class NativeRepurposeTests(unittest.TestCase):
         self.state = Path(temp.name)
         self.image = self.state / 'story.png'
         self.image.write_bytes(b'\x89PNG\r\n\x1a\n' + b'\x00\x00\x00\rIHDR' + struct.pack('>II', 1080, 1920))
+        self.cutout = self.state/'cutout.png'; self.cutout.write_bytes(b'fixture-transparent-cutout')
         self.product = {'id': 'p1', 'source_observation': {'sku': 'SKU1', 'title': 'Laptop',
             'observed_at': NOW.isoformat(), 'availability': 'in_stock', 'condition': 'new',
             'holds': [], 'selected_source_price': {'amount': '100000', 'currency': 'IQD'}}}
@@ -36,10 +37,15 @@ class NativeRepurposeTests(unittest.TestCase):
         self.package = {'product_id': 'p1', 'route': 'facebook_story', 'parent_intent_id': 'feed1',
             'source_fingerprint': daily.source_fingerprint(self.product['source_observation']),
             'sale_price': {'amount': '120000', 'currency': 'IQD', 'delivery_included': True},
-            'media_path': str(self.image), 'media_review': {'passed': True, 'sha256': daily.sha256(self.image)},
+            'media_path': str(self.image), 'media_review': {'passed': True, 'sha256': daily.sha256(self.image), 'render_receipt': self.render_receipt()},
             'caption': 'Verified introduction'}
         self.save()
         daily.atomic_json(self.state / 'daily-ledger.json', {'schema_version': 1, 'intents': [self.parent]})
+
+    def render_receipt(self):
+        return {'background_removed':True,'transparent_fraction':0.3,
+            'cutout_path':str(self.cutout),'cutout_sha256':daily.sha256(self.cutout),
+            'media_sha256':daily.sha256(self.image)}
 
     def save(self):
         for name, value in [('workflow', self.workflow), ('native-accounts', self.accounts), ('products', {'products': {'p1': self.product}})]:
@@ -74,9 +80,11 @@ class NativeRepurposeTests(unittest.TestCase):
     def test_wrong_story_dimensions_changed_price_or_media_are_held(self):
         self.image.write_bytes(self.image.read_bytes()[:20] + struct.pack('>I', 1350))
         self.package['media_review']['sha256'] = daily.sha256(self.image)
+        self.package['media_review']['render_receipt'] = self.render_receipt()
         with self.assertRaisesRegex(ValueError, '1080'): native.reserve(self.state, self.package, NOW)
         self.image.write_bytes(self.image.read_bytes()[:20] + struct.pack('>I', 1920))
         self.package['media_review']['sha256'] = daily.sha256(self.image)
+        self.package['media_review']['render_receipt'] = self.render_receipt()
         self.package['sale_price']['amount'] = '110000'
         with self.assertRaisesRegex(ValueError, 'price'): native.reserve(self.state, self.package, NOW)
         self.package['sale_price']['amount'] = '120000'
