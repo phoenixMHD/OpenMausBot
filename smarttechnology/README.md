@@ -450,3 +450,13 @@ prevents an open conversation's historical senders becoming invented inbox rows.
 Each checked channel also retains its actual `route_url`: Messenger and Instagram
 must use their own inbox paths. The helper rejects All messages as a substitute
 for channel coverage; unknown/blocked coverage retains a null enquiry count.
+
+White-catalogue isolation uses a border-connected soft matte: opaque product
+interiors and enclosed white details stay intact, while edge pixels receive
+coverage alpha with the white background removed from their premultiplied RGB.
+Separate accessories remain in the cut-out. Always compare the actual source,
+cut-out and final poster; ambiguous/white-on-white material still needs review.
+For flat or top-down source photos, a poster plan may use
+`presentation: "catalogue"` with an approved abstract background. It uses the
+upper background region and omits the simulated surface-contact shadow. The
+existing `studio` presentation remains the default for compatible camera poses.

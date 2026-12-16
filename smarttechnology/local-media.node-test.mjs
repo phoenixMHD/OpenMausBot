@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareProductImage } from './prepare-image.mjs';
@@ -32,5 +33,44 @@ test('white catalogue backgrounds preserve separate accessories and trim empty b
     assert.equal(result.cutout_height, 38);
     assert.equal(result.requires_visual_review, true);
     assert.equal(result.published, false);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
+
+test('white-matte JPEG edges gain coverage alpha without erasing interiors or accessories', { skip: process.platform !== 'darwin', timeout: 120000 }, () => {
+  const folder = mkdtempSync(join(tmpdir(), 'saman-matte-'));
+  try {
+    const source = join(folder, 'source.png');
+    writeFileSync(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFAAAAA8CAIAAAB+RarbAAAAjklEQVR4nO3ZoQ3DMBRFUU8SXNxJPE5mLijoAgmtCiIlsmL3+Vw9aukf7LJNVul9wN0BpwecHnB6wOkBpwecHvCZHnXtsj7g1/sDDAwM3ABcl+fBgIGBgS+Bf54DAwMDjw1uOGBgYGBgYGBgYGBg4IHB2zCfafeBBwkY+CvgP2w68KmA0wNODzg94PSmA+9fl9YLyXsEDQAAAABJRU5ErkJggg==', 'base64'));
+    const result = prepareProductImage(source, source, join(folder, 'scene.png'), source);
+    const probe = join(folder, 'probe.swift');
+    writeFileSync(probe, `import AppKit
+import ImageIO
+let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL, nil)!
+let image = CGImageSourceCreateImageAtIndex(source, 0, nil)!
+let width = image.width, height = image.height
+var pixels = [UInt8](repeating: 0, count: width * height * 4)
+var partial = 0, white = 0, blue = 0, accessory = 0
+pixels.withUnsafeMutableBytes { bytes in
+ let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)!
+ context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+ let data = bytes.bindMemory(to: UInt8.self)
+ for p in stride(from: 0, to: data.count, by: 4) {
+  let a = data[p+3]
+  if a > 0 && a < 255 { partial += 1 }
+  if a == 255 && data[p] == 255 && data[p+1] == 255 && data[p+2] == 255 { white += 1 }
+  if a == 255 && data[p] == 40 && data[p+1] == 80 && data[p+2] == 120 { blue += 1 }
+  if a == 255 && data[p] == 80 && data[p+1] == 30 && data[p+2] == 50 { accessory += 1 }
+ }
+}
+print("\\(partial) \\(white) \\(blue) \\(accessory)")
+`);
+    const checked = spawnSync('swift', [probe, result.cutout], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(checked.status, 0, checked.stderr);
+    const [partial, white, blue, accessory] = checked.stdout.trim().split(/\s+/).map(Number);
+    assert.ok(partial >= 20, 'anti-aliased edge pixels must retain fractional coverage');
+    assert.equal(white, 25, 'enclosed white product detail is preserved');
+    assert.equal(blue, 1175, 'opaque product interior is unchanged');
+    assert.equal(accessory, 300, 'separate accessory is unchanged');
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });

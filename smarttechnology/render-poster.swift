@@ -44,19 +44,24 @@ do {
     let output = CommandLine.arguments[5]
     guard !FileManager.default.fileExists(atPath: output),
           let context = CGContext(data: nil, width: 1080, height: 1350, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw NSError(domain: "Use a new output path", code: 1) }
-    let scale = max(1080 / CGFloat(background.width), 1350 / CGFloat(background.height))
+    let presentation = plan["presentation"] as? String ?? "studio"
+    guard ["studio", "catalogue"].contains(presentation) else { throw NSError(domain: "Invalid presentation", code: 1) }
+    let stage = presentation == "catalogue" ? background.cropping(to: CGRect(x: 0, y: 0, width: background.width, height: max(1, background.height / 2))) ?? background : background
+    let scale = max(1080 / CGFloat(stage.width), 1350 / CGFloat(stage.height))
     context.interpolationQuality = .high
-    context.draw(background, in: CGRect(x: (1080 - CGFloat(background.width) * scale) / 2, y: (1350 - CGFloat(background.height) * scale) / 2, width: CGFloat(background.width) * scale, height: CGFloat(background.height) * scale))
+    context.draw(stage, in: CGRect(x: (1080 - CGFloat(stage.width) * scale) / 2, y: (1350 - CGFloat(stage.height) * scale) / 2, width: CGFloat(stage.width) * scale, height: CGFloat(stage.height) * scale))
     let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [CGColor(gray: 0.015, alpha: 0.88), CGColor(gray: 0.015, alpha: 0)] as CFArray, locations: [0, 1])!
     context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: 390), options: [])
     context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 1350), end: CGPoint(x: 0, y: 970), options: [])
     let productScale = min(940 / CGFloat(product.width), 460 / CGFloat(product.height))
     let rect = CGRect(x: (1080 - CGFloat(product.width) * productScale) / 2, y: 450, width: CGFloat(product.width) * productScale, height: CGFloat(product.height) * productScale)
-    context.saveGState()
-    context.setShadow(offset: .zero, blur: 25, color: CGColor(gray: 0, alpha: 0.6))
-    context.setFillColor(CGColor(gray: 0, alpha: 0.2))
-    context.fillEllipse(in: CGRect(x: rect.minX + 20, y: rect.minY - 12, width: rect.width - 40, height: 25))
-    context.restoreGState()
+    if presentation == "studio" {
+        context.saveGState()
+        context.setShadow(offset: .zero, blur: 25, color: CGColor(gray: 0, alpha: 0.6))
+        context.setFillColor(CGColor(gray: 0, alpha: 0.2))
+        context.fillEllipse(in: CGRect(x: rect.minX + 20, y: rect.minY - 12, width: rect.width - 40, height: 25))
+        context.restoreGState()
+    }
     context.draw(product, in: rect)
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
@@ -96,7 +101,7 @@ do {
     guard let destination = CGImageDestinationCreateWithURL(URL(fileURLWithPath: output) as CFURL, UTType.png.identifier as CFString, 1, nil) else { throw NSError(domain: "Poster could not be saved", code: 1) }
     CGImageDestinationAddImage(destination, result, nil)
     guard CGImageDestinationFinalize(destination) else { throw NSError(domain: "Poster could not be saved", code: 1) }
-    print(String(data: try JSONSerialization.data(withJSONObject: ["path": output, "width": 1080, "height": height, "safe_area_top": format == "story" ? 285 : 0, "safe_area_bottom": format == "story" ? 285 : 0, "requires_visual_review": true]), encoding: .utf8)!)
+    print(String(data: try JSONSerialization.data(withJSONObject: ["path": output, "presentation": presentation, "width": 1080, "height": height, "safe_area_top": format == "story" ? 285 : 0, "safe_area_bottom": format == "story" ? 285 : 0, "requires_visual_review": true]), encoding: .utf8)!)
 } catch {
     FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8)); exit(1)
 }

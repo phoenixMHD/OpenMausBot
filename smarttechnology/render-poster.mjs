@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { nativeMediaTool } from './prepare-image.mjs';
 
 export function validatePoster(plan) {
+  if (!['studio', 'catalogue'].includes(plan.presentation ?? 'studio')) throw new Error('Poster presentation must be studio or catalogue.');
   if (!['feed', 'story'].includes(plan.format ?? 'feed')) throw new Error('Poster format must be feed or story.');
   const short = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/[\n\r\x00-\x1f]/.test(value);
   if (!short(plan.headline, 60) || !short(plan.subline, 70) || !short(plan.cta, 60)

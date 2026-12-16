@@ -16,6 +16,7 @@ test('a poster accepts verified Sorani copy and the exact approved IQD price', (
 
 test('ambiguous currency, unquoted delivery, overflow and multiline text are held', () => {
   assert.throws(() => validatePoster({ ...plan, format: 'reel' }), /feed or story/);
+  assert.throws(() => validatePoster({ ...plan, presentation: 'invented-angle' }), /studio or catalogue/);
   for (const price of [{ ...plan.price, currency: 'USD' }, { ...plan.price, delivery_included: false }, { ...plan.price, amount: '6,353,999' }, { ...plan.price, amount: '9999999999999' }]) {
     assert.throws(() => validatePoster({ ...plan, price }), /approved whole-IQD/);
   }
@@ -37,5 +38,9 @@ test('native poster renders Sorani and preserves an existing output', { skip: pr
     const story = renderPoster(source, source, source, file, join(folder, 'story.png'));
     assert.equal(story.width, 1080); assert.equal(story.height, 1920);
     assert.equal(story.safe_area_top, 285); assert.equal(story.safe_area_bottom, 285);
+    writeFileSync(file, JSON.stringify({ ...plan, presentation: 'catalogue' }));
+    const catalogue = renderPoster(source, source, source, file, join(folder, 'catalogue.png'));
+    assert.equal(catalogue.presentation, 'catalogue');
+    assert.equal(catalogue.product_redrawn, false);
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });

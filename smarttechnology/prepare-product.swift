@@ -25,17 +25,17 @@ func whiteCatalogueCutout(_ source: CGImage) -> CGImage? {
                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return nil }
         context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
         let data = bytes.bindMemory(to: UInt8.self)
-        func white(_ index: Int) -> Bool {
+        func white(_ index: Int, minimum: UInt8 = 246, spread: Int = 6) -> Bool {
             let offset = index * 4
             let channels = [data[offset], data[offset + 1], data[offset + 2]]
-            return channels.min()! >= 246 && Int(channels.max()!) - Int(channels.min()!) <= 6
+            return channels.min()! >= minimum && Int(channels.max()!) - Int(channels.min()!) <= spread
         }
         let border = Array(0..<width) + Array((height - 1) * width..<height * width)
             + (1..<(height - 1)).flatMap { [$0 * width, $0 * width + width - 1] }
         guard border.filter({ white($0) }).count * 100 >= border.count * 95 else { return nil }
         var queue = [Int32]()
         func add(_ index: Int) {
-            if data[index * 4 + 3] > 0 && white(index) {
+            if data[index * 4 + 3] > 0 && white(index, minimum: 230, spread: 18) {
                 data[index * 4 + 3] = 0
                 queue.append(Int32(index))
             }
@@ -48,7 +48,30 @@ func whiteCatalogueCutout(_ source: CGImage) -> CGImage? {
             if index % width + 1 < width { add(index + 1) }
             if index >= width { add(index - width) }
             if index + width < width * height { add(index + width) }
-            data[index * 4] = 0; data[index * 4 + 1] = 0; data[index * 4 + 2] = 0
+        }
+        for item in queue {
+            let index = Int(item)
+            let offset = index * 4
+            let x = index % width, y = index / width
+            var foregroundDarkness = 0
+            for ny in max(0, y - 1)...min(height - 1, y + 1) {
+                for nx in max(0, x - 1)...min(width - 1, x + 1) {
+                    let neighbour = (ny * width + nx) * 4
+                    if data[neighbour + 3] == 255 {
+                        foregroundDarkness = max(foregroundDarkness, 255 - Int(min(data[neighbour], data[neighbour + 1], data[neighbour + 2])))
+                    }
+                }
+            }
+            let darkness = 255 - Int(min(data[offset], data[offset + 1], data[offset + 2]))
+            let alpha = foregroundDarkness > 0 ? min(0.98, Double(darkness) / Double(foregroundDarkness)) : 0
+            if alpha >= 0.02 {
+                for channel in 0..<3 {
+                    data[offset + channel] = UInt8(max(0, min(255, (Double(data[offset + channel]) - 255 * (1 - alpha)).rounded())))
+                }
+                data[offset + 3] = UInt8((alpha * 255).rounded())
+            } else {
+                data[offset] = 0; data[offset + 1] = 0; data[offset + 2] = 0
+            }
         }
         var minX = width, minY = height, maxX = -1, maxY = -1
         for index in 0..<(width * height) where data[index * 4 + 3] > 0 {
