@@ -152,7 +152,7 @@ def result(state, intent_id, receipt, now):
     with daily.locked(state):
         ledger = daily.read_ledger(state);row = next(r for r in ledger['intents'] if r['id'] == intent_id)
         if row.get('provider') != 'meta': raise ValueError('Use the original provider to reconcile this existing intent')
-        if row['status'] == 'published' and receipt.get('status') != 'withdrawn': return row
+        if row['status'] == 'withdrawn' or row['status'] == 'published' and receipt.get('status') != 'withdrawn': return row
         evidence = Path(receipt.get('evidence_path', '')).resolve()
         if (not evidence.is_relative_to(state.resolve()) or not evidence.is_file() or evidence.stat().st_size > 65536
                 or daily.sha256(evidence) != receipt.get('evidence_sha256')):
