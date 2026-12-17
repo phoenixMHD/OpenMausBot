@@ -578,3 +578,8 @@ whose result must be withdrawn or explicitly failed, and record authorized_at.
 The authorization expires after one hour and can start only one different,
 previously unposted product. The old rows and duplicate blocks are preserved;
 scheduled, published and uncertain pilots cannot be replaced automatically.
+
+Native scheduled-container labels can conflict with a real published post.
+Reconcile Planner/Published and the actual public page before declaring failure.
+Failed receipts require published_lookup_completed:true and published_matches:0
+along with explicit failure evidence; a label alone must not free daily capacity.

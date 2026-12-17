@@ -180,7 +180,9 @@ def result(state, intent_id, receipt, now):
             if not native_url(proof.get('native_url'), row['network']):
                 raise ValueError('A verified native publication URL is required')
             row['native_url'] = proof['native_url']
-        if status == 'failed' and not proof.get('failure'): raise ValueError('Explicit native failure proof required; timeout is uncertain')
+        if status == 'failed' and (not proof.get('failure') or proof.get('published_lookup_completed') is not True
+                or type(proof.get('published_matches')) is not int or proof['published_matches'] != 0):
+            raise ValueError('Explicit failure and completed published-post lookup with zero matches required; container labels alone remain uncertain')
         row['status'] = status;row['history'].append({'at':now.isoformat(),'receipt':receipt})
         atomic_json(state / 'daily-ledger.json', ledger);return row
 

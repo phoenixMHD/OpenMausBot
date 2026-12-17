@@ -127,11 +127,22 @@ class NativeFeedTests(unittest.TestCase):
         self.assertEqual(report['daily_product_target'], 10)
         self.assertEqual(report['remaining_by_network'], {'facebook':10,'instagram':10})
 
+    def test_failed_scheduled_container_needs_actual_published_lookup_before_freeing_capacity(self):
+        intent=native.reserve(self.state,self.package(),NOW)
+        proof={k:intent[k] for k in ['network','product_id','caption','scheduled_at']}
+        proof.update(status='failed',verified=True,observed_at=NOW.isoformat(),asset_id='123',business_id='456',
+            source_url=self.snapshot['source_url'],matching_records=1,media_sha256=intent['media_review']['sha256'],failure='Scheduled container says failed')
+        path=self.state/'wrapper-failure.json';daily.atomic_json(path,proof)
+        receipt={'status':'failed','evidence_path':str(path),'evidence_sha256':daily.sha256(path)}
+        with self.assertRaisesRegex(ValueError,'published'):native.result(self.state,intent['id'],receipt,NOW)
+        self.assertEqual(native.remaining(self.state,NOW)['facebook'],9)
+        self.assertEqual(next(r for r in daily.read_ledger(self.state)['intents'] if r['id']==intent['id'])['status'],'uncertain')
+
     def test_explicit_failure_allows_a_different_product_but_never_retries_the_failed_one(self):
         intent=native.reserve(self.state,self.package(),NOW)
         proof={k:intent[k] for k in ['network','product_id','caption','scheduled_at']}
         proof.update(status='failed',verified=True,observed_at=NOW.isoformat(),asset_id='123',business_id='456',
-            source_url=self.snapshot['source_url'],matching_records=1,media_sha256=intent['media_review']['sha256'],failure='Native record explicitly rejected')
+            source_url=self.snapshot['source_url'],matching_records=1,media_sha256=intent['media_review']['sha256'],failure='Native record explicitly rejected',published_lookup_completed=True,published_matches=0)
         path=self.state/'failure.json';daily.atomic_json(path,proof)
         native.result(self.state,intent['id'],{'status':'failed','evidence_path':str(path),'evidence_sha256':daily.sha256(path)},NOW)
         self.assertEqual(native.remaining(self.state,NOW)['facebook'],10)
