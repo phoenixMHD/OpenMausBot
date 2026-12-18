@@ -3,15 +3,15 @@ import {test} from 'node:test';
 import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {buildArtwork,approveArtwork} from './prepare-artwork.mjs';
+import {buildArtwork,approveArtwork,nextArtwork} from './prepare-artwork.mjs';
 
 test('artwork preparation completes both unapproved drafts; review is explicit and hash bound',()=>{
  const state=mkdtempSync(join(tmpdir(),'saman-artwork-'));
  try {
   const source=join(state,'source.png');writeFileSync(source,'source');
   const logo=join(state,'logo.png');writeFileSync(logo,'logo');const background=join(state,'background.png');writeFileSync(background,'background');
-  writeFileSync(join(state,'workflow.json'),JSON.stringify({approved_logo:logo,daily:{approved_backgrounds:[background]}}));
-  writeFileSync(join(state,'products.json'),JSON.stringify({products:{p:{source_observation:{local_image:source,sku:'PRIVATE-SKU',specifications:[{label:'RAM',value:'8 GB'},{label:'Storage',value:'256 GB'}]}}}}));
+  writeFileSync(join(state,'workflow.json'),JSON.stringify({approved_logo:logo,daily:{script:'/repo/daily_products.py',approved_backgrounds:[background]},pricing:{automation_rules:[{owner_approved:true,currency:'IQD',min_source_price:100000,markup_percent:20,delivery_included:true}]}}));
+  writeFileSync(join(state,'products.json'),JSON.stringify({products:{p:{id:'p',source_observation:{title:'Product',availability:'in_stock',condition:'new',holds:[],selected_source_price:{amount:'200000',currency:'IQD'},local_image:source,sku:'PRIVATE-SKU',specifications:[{label:'RAM',value:'8 GB'},{label:'Storage',value:'256 GB'}]}}}}));
   writeFileSync(join(state,'daily-ledger.json'),JSON.stringify({intents:[]}));
   const brief=join(state,'brief.json');writeFileSync(brief,JSON.stringify({headline:'Product',subline:'Verified product',specifications:[{label:'RAM',value:'8 GB'},{label:'Storage',value:'256 GB'}],captions:{facebook:'Product. Contact us.',instagram:'Product. More details in DMs.'}}));
   const quote={product_id:'p',source_fingerprint:'fresh',sale_price:{amount:'120000',currency:'IQD',delivery_included:true}};
@@ -25,6 +25,8 @@ test('artwork preparation completes both unapproved drafts; review is explicit a
   assert.throws(()=>buildArtwork(state,'p',brief,join(state,'ambiguous'),services),/verified source rows/);
   writeFileSync(brief,JSON.stringify(original));
   const result=buildArtwork(state,'p',brief,join(state,'artwork'),services);
+  const automatic=nextArtwork(state,(...args)=>buildArtwork(...args,services));
+  assert.equal(automatic.packages.length,2);assert.equal(automatic.product_id,'p');
   assert.equal(result.packages.length,2);assert.ok(result.packages.every(p=>p.media_review.passed===false));
   assert.throws(()=>approveArtwork(state,result.bundle_path,{}),/visual review/);
   const review={source_matches:true,background_removed:true,edges_clean:true,copy_and_price_correct:true,observations:'Compared source, cutout and final artwork; no white panel or halo.',hashes:result.hashes};

@@ -611,3 +611,10 @@ removed source background around the product. It does not add transparency to
 an opaque photo: flood-removal and the final alpha/perimeter checks still run.
 This prevents a correctly isolated rectangular tablet being rejected solely
 because its tightly cropped bounds contain almost no transparent pixels.
+
+`node prepare-artwork.mjs next STATE` is the routine's primary preparation
+entry point: it uses the qualified saved queue and creates an exact-source
+brief, fresh quote and complete unapproved draft pair. Up to three source/render
+failures are preserved before returning a hold; there are no network writes.
+Saman must still inspect all source claims, rendered copy and product edges
+before approval. `build` remains available for a corrected brief.

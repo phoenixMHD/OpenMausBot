@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {existsSync,mkdirSync,readFileSync,writeFileSync,realpathSync,renameSync} from 'node:fs';
 import {join,resolve,relative,isAbsolute,dirname,basename} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -51,6 +51,35 @@ export function buildArtwork(state,id,briefPath,output,services={quote:freshQuot
  save(bundlePath,bundle);return bundle;
 }
 
+export function nextArtwork(state, build=buildArtwork) {
+ state=realpathSync(state);
+ const context=spawnSync('python3',[fileURLToPath(new URL('./employee_context.py',import.meta.url)),'--state',state,'--role','manager'],{encoding:'utf8',timeout:15000,maxBuffer:1024*1024});
+ if(context.status!==0)throw new Error(`Could not load qualified preparation candidates: ${context.error?.message ?? context.stderr.slice(-600)}`);
+ const candidates=JSON.parse(context.stdout).preparation_candidates;
+ const workflow=read(join(state,'workflow.json')),products=read(join(state,'products.json')).products;
+ const errors=[];
+ const prepared=join(state,'source-checks/prepared-feed-packages.json');
+ const held=new Set(existsSync(prepared) ? (read(prepared).holds??[]).map(h=>h.product_id) : []);
+ for(const candidate of candidates) {
+  if(held.has(candidate.id))continue;
+  const source=products[candidate.id].source_observation;
+  const specs=[];
+  for(const row of source.specifications??[]) {
+   if(specs.some(s=>s.label===row.label) || /[,\n/+]/.test(row.value) || row.label.length>30 || row.value.length>30 || !/\d/.test(row.value) || (row.value.match(/\b\d+(?:\.\d+)?\s*(?:GB|TB|MB)\b/gi)??[]).length>1)continue;
+   specs.push(row);if(specs.length===2)break;
+  }
+  const headline=source.title.replaceAll(source.sku || '\0','').trim();
+  if(specs.length!==2 || !headline || headline.length>60)continue;
+  const parent=join(state,'source-checks/product-artwork',candidate.id);mkdirSync(parent,{recursive:true,mode:0o700});
+  const key=randomUUID(),briefPath=join(parent,key+'-brief.json');
+  save(briefPath,{headline,subline:workflow.metricool_brand?.name || headline,specifications:specs,captions:{facebook:headline+'\nپەیوەندیمان پێوە بکەن.',instagram:headline+'\nپەیوەندیمان پێوە بکەن.'}});
+  try{return build(state,candidate.id,briefPath,join(parent,key));}
+  catch(error){errors.push({product_id:candidate.id,error:error.message});if(errors.length===3)break;}
+ }
+ save(join(state,'source-checks/artwork-attempts.json'),{observed_at:new Date().toISOString(),errors,packages:[],passed:false});
+ throw new Error('No candidate completed preparation: '+JSON.stringify(errors));
+}
+
 export function approveArtwork(state,bundlePath,review) {
  state=realpathSync(state);bundlePath=privateFile(state,bundlePath);const bundle=read(bundlePath);
  if(!['source_matches','background_removed','edges_clean','copy_and_price_correct'].every(k=>review[k]===true) || typeof review.observations!=='string' || review.observations.trim().length<20 || JSON.stringify(review.hashes)!==JSON.stringify(bundle.hashes))throw new Error('Actual source/cutout/poster visual review with matching hashes is required.');
@@ -64,8 +93,9 @@ export function approveArtwork(state,bundlePath,review) {
 
 if(process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
  const [mode,state,...args]=process.argv.slice(2);
- if(mode==='--help'){console.log('build STATE PRODUCT_ID BRIEF.json NEW_DIRECTORY | approve STATE BUNDLE.json VISUAL_REVIEW.json\nBrief schema: '+JSON.stringify({headline:'SHORT_PRODUCT_NAME',subline:'SHORT_DESCRIPTION',specifications:[{label:'EXACT_SOURCE_LABEL',value:'EXACT_SOURCE_VALUE'},{label:'DISPLAY_LABEL',source_label:'EXACT_SOURCE_LABEL',value:'EXACT_SOURCE_VALUE'}],captions:{facebook:'PRICE_FREE_CAPTION',instagram:'PRICE_FREE_CAPTION'}}));process.exit(0);}
- if(mode==='build' && args.length===3)console.log(JSON.stringify(buildArtwork(state,...args)));
+ if(mode==='--help'){console.log('next STATE | build STATE PRODUCT_ID BRIEF.json NEW_DIRECTORY | approve STATE BUNDLE.json VISUAL_REVIEW.json\nBrief schema: '+JSON.stringify({headline:'SHORT_PRODUCT_NAME',subline:'SHORT_DESCRIPTION',specifications:[{label:'EXACT_SOURCE_LABEL',value:'EXACT_SOURCE_VALUE'},{label:'DISPLAY_LABEL',source_label:'EXACT_SOURCE_LABEL',value:'EXACT_SOURCE_VALUE'}],captions:{facebook:'PRICE_FREE_CAPTION',instagram:'PRICE_FREE_CAPTION'}}));process.exit(0);}
+ if(mode==='next' && args.length===0)console.log(JSON.stringify(nextArtwork(state)));
+ else if(mode==='build' && args.length===3)console.log(JSON.stringify(buildArtwork(state,...args)));
  else if(mode==='approve' && args.length===2)console.log(JSON.stringify(approveArtwork(state,args[0],read(privateFile(state,args[1])))));
  else throw new Error('Usage: prepare-artwork.mjs build STATE PRODUCT_ID BRIEF.json NEW_DIRECTORY | approve STATE BUNDLE.json VISUAL_REVIEW.json');
 }
