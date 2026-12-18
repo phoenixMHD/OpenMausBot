@@ -17,6 +17,8 @@ test('artwork preparation completes both unapproved drafts; review is explicit a
   const quote={product_id:'p',source_fingerprint:'fresh',sale_price:{amount:'120000',currency:'IQD',delivery_included:true}};
   const services={quote:()=>quote,prepare:(a,b,out)=>{writeFileSync(out,'scene');const cutout=out.replace('.png','-cutout.png');writeFileSync(cutout,'cutout');return {cutout};},render:(a,b,c,d,out)=>{writeFileSync(out,'poster');return {background_removed:true,cutout_path:b};}};
   const original=JSON.parse(readFileSync(brief));
+  writeFileSync(brief,JSON.stringify({...original,specifications:['8 GB','256 GB']}));
+  assert.throws(()=>buildArtwork(state,'p',brief,join(state,'bad-schema'),services),/must be objects/);
   writeFileSync(brief,JSON.stringify({...original,background_path:'/other.png'}));
   assert.throws(()=>buildArtwork(state,'p',brief,join(state,'forbidden'),services),/approved Luna/);
   writeFileSync(brief,JSON.stringify({...original,specifications:[{label:'RAM',value:'8 GB 16 GB'},original.specifications[1]]}));

@@ -26,6 +26,7 @@ export function buildArtwork(state,id,briefPath,output,services={quote:freshQuot
  if(!relative(state,output) || relative(state,output).startsWith('..') || existsSync(output))throw new Error('Use a new private artwork directory.');
  privateFile(state,dirname(output));
  const workflow=read(join(state,'workflow.json')),brief=read(privateFile(state,briefPath));
+ if(!Array.isArray(brief.specifications) || brief.specifications.some(s=>!s || typeof s!=='object' || typeof s.label!=='string' || typeof s.value!=='string'))throw new Error('brief.specifications must be objects: [{label:"EXACT_SOURCE_LABEL",value:"EXACT_SOURCE_VALUE"}]. For translated labels, also set source_label to the exact source label.');
  const ledger=read(join(state,'daily-ledger.json'));
  const networks=['facebook','instagram'].filter(n=>!ledger.intents.some(r=>r.product_id===id && r.network===n && (r.format??'feed')==='feed' && r.status!=='held'));
  if(!networks.length)throw new Error('Product already has publication intents; never prepare a repost.');
@@ -35,7 +36,7 @@ export function buildArtwork(state,id,briefPath,output,services={quote:freshQuot
  const background=privateFile(state,backgroundPath),logo=privateFile(state,workflow.approved_logo);
  const source=privateFile(state,observation.local_image);
  const plan=validatePoster({headline:brief.headline,subline:brief.subline,specifications:brief.specifications,cta:'پەیوەندیمان پێوە بکەن.',presentation:'catalogue',format:'feed',price:quote.sale_price});
- for(const spec of plan.specifications)if(/[,\n/]/.test(spec.value) || (spec.value.match(/\b\d+(?:\.\d+)?\s*(?:GB|TB|MB)\b/gi)??[]).length>1 || !observation.specifications.some(s=>s.label===spec.label && s.value===spec.value))throw new Error('Specifications must exactly match verified source rows; do not select from variant lists.');
+ for(const spec of plan.specifications)if(/[,\n/]/.test(spec.value) || (spec.value.match(/\b\d+(?:\.\d+)?\s*(?:GB|TB|MB)\b/gi)??[]).length>1 || !observation.specifications.some(s=>s.label===(spec.source_label??spec.label) && s.value===spec.value))throw new Error('Specifications must exactly match verified source rows; do not select from variant lists.');
  const copy=[plan.headline,plan.subline,...networks.map(n=>brief.captions?.[n])];
  if(copy.some(x=>typeof x!=='string' || !x.trim() || x.length>2200 || /(?:IQD|USD|دینار|دۆلار|\$)/i.test(x) || observation.sku && x.toLowerCase().includes(observation.sku.toLowerCase())))throw new Error('Supply captions without private SKU codes or prices; the helper adds the fresh approved price.');
  mkdirSync(output,{mode:0o700});
@@ -63,6 +64,7 @@ export function approveArtwork(state,bundlePath,review) {
 
 if(process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
  const [mode,state,...args]=process.argv.slice(2);
+ if(mode==='--help'){console.log('build STATE PRODUCT_ID BRIEF.json NEW_DIRECTORY | approve STATE BUNDLE.json VISUAL_REVIEW.json\nBrief schema: '+JSON.stringify({headline:'SHORT_PRODUCT_NAME',subline:'SHORT_DESCRIPTION',specifications:[{label:'EXACT_SOURCE_LABEL',value:'EXACT_SOURCE_VALUE'},{label:'DISPLAY_LABEL',source_label:'EXACT_SOURCE_LABEL',value:'EXACT_SOURCE_VALUE'}],captions:{facebook:'PRICE_FREE_CAPTION',instagram:'PRICE_FREE_CAPTION'}}));process.exit(0);}
  if(mode==='build' && args.length===3)console.log(JSON.stringify(buildArtwork(state,...args)));
  else if(mode==='approve' && args.length===2)console.log(JSON.stringify(approveArtwork(state,args[0],read(privateFile(state,args[1])))));
  else throw new Error('Usage: prepare-artwork.mjs build STATE PRODUCT_ID BRIEF.json NEW_DIRECTORY | approve STATE BUNDLE.json VISUAL_REVIEW.json');
