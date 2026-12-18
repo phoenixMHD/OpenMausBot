@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 import io
@@ -43,6 +44,24 @@ class CollectorTests(unittest.TestCase):
             result=collector.collect(state,1,fetch=fetch)
             self.assertEqual(result['observed_products'],1)
             self.assertEqual(result['errors'][0]['url'],COLLECTION)
+
+    def test_unchanged_verified_image_is_reused_without_repeating_download(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state=Path(folder);calls=[]
+            (state/'workflow.json').write_text(json.dumps({'supplier_sources':[{'url':COLLECTION}]}))
+            def fetch(url):
+                calls.append(url)
+                if url.endswith('robots.txt'):return b'User-agent: *\nAllow: /','text/plain'
+                if url==COLLECTION:return f'<a href="{URL}">Product</a>'.encode(),'text/html'
+                if url==URL:return PRODUCT.encode(),'text/html'
+                return b'\xff\xd8\xffimage','image/jpeg'
+            collector.collect(state,1,fetch=fetch)
+            collector.collect(state,1,fetch=fetch,refresh_url=URL)
+            self.assertEqual(calls.count('https://www.jibalzone.com/media/example.jpg'),1)
+            self.assertEqual(calls.count(URL),2)
+            image=next((state/'source-images').iterdir());image.write_bytes(b'tampered')
+            collector.collect(state,1,fetch=fetch,refresh_url=URL)
+            self.assertEqual(calls.count('https://www.jibalzone.com/media/example.jpg'),2)
 
     def test_pagination_finds_unseen_products_and_refreshes_later_pages(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -210,6 +229,8 @@ class CollectorTests(unittest.TestCase):
                     raise OSError("Image unavailable")
                 return fetch(url)
 
+            image = Path(after["products"][key]["source_observation"]["local_image"])
+            os.utime(image, (1, 1))
             third = collector.collect(state, 2, fetch=failed_image)
             self.assertEqual(third["observed_products"], 1)
             self.assertEqual(third["attempted_products"], 1)

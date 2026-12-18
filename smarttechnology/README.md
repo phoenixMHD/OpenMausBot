@@ -618,3 +618,10 @@ brief, fresh quote and complete unapproved draft pair. Up to three source/render
 failures are preserved before returning a hold; there are no network writes.
 Saman must still inspect all source claims, rendered copy and product edges
 before approval. `build` remains available for a corrected brief.
+
+An unchanged supplier image URL can reuse its previously downloaded private
+image for up to 24 hours only when the file remains inside source-images and
+its bytes match the saved SHA256 filename. A changed URL, modified/missing
+file or expired cache requires a new image download. Price, stock, exact
+variant and collection membership always require the normal fresh source
+request; the image cache never substitutes for those checks.

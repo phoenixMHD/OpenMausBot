@@ -375,7 +375,17 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
                     "collection_url": candidates[url][0],
                     "collection_page": candidates[url][1],
                 }
-                if observation["image_url"]:
+                previous_image = known.get(url, {})
+                image_path = Path(previous_image.get("local_image", ""))
+                reusable = (observation["image_url"] and observation["image_url"] == previous_image.get("image_url")
+                            and image_path.is_file() and image_path.resolve().is_relative_to((state / "source-images").resolve())
+                            and 0 <= time.time() - image_path.stat().st_mtime <= 86400
+                            and image_path.stat().st_size <= 20 * 1024 * 1024
+                            and image_path.stem == hashlib.sha256(image_path.read_bytes()).hexdigest())
+                if reusable:
+                    observation["local_image"] = str(image_path)
+                    observation["image_verification"] = "unchanged_source_url_and_verified_private_sha256_within_24h"
+                elif observation["image_url"]:
                     try:
                         data, mime = page(observation["image_url"])
                         extensions = {
@@ -396,9 +406,10 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
                         image = directory / (
                             hashlib.sha256(data).hexdigest() + extensions[mime]
                         )
-                        if not image.exists():
+                        if not image.exists() or hashlib.sha256(image.read_bytes()).hexdigest() != image.stem:
                             image.write_bytes(data)
                             image.chmod(0o600)
+                        image.touch()
                         observation["local_image"] = str(image)
                     except (OSError, ValueError) as error:
                         observation["holds"].append("source_image_unavailable")
