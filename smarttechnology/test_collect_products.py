@@ -2,6 +2,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+import io
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location(
@@ -23,6 +24,26 @@ COLLECTION = "https://www.jibalzone.com/ku/collection/laptops-computers"
 
 
 class CollectorTests(unittest.TestCase):
+    def test_slow_stream_stops_at_total_read_budget(self):
+        response = io.BytesIO(b'x' * 100000)
+        response.read1 = response.read
+        with self.assertRaises(TimeoutError):
+            collector.read_response(response, clock=iter([0, 1, 26]).__next__)
+
+    def test_one_failed_collection_does_not_block_other_suppliers_products(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state=Path(folder); other=COLLECTION.replace('laptops-computers','tablets')
+            (state/'workflow.json').write_text(json.dumps({'supplier_sources':[{'url':COLLECTION},{'url':other}]}))
+            def fetch(url):
+                if url.endswith('robots.txt'):return b'User-agent: *\nAllow: /','text/plain'
+                if url==COLLECTION:raise TimeoutError('slow collection')
+                if url==other:return f'<a href="{URL}">Product</a>'.encode(),'text/html'
+                if url==URL:return PRODUCT.encode(),'text/html'
+                return b'\xff\xd8\xffimage','image/jpeg'
+            result=collector.collect(state,1,fetch=fetch)
+            self.assertEqual(result['observed_products'],1)
+            self.assertEqual(result['errors'][0]['url'],COLLECTION)
+
     def test_pagination_finds_unseen_products_and_refreshes_later_pages(self):
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder)

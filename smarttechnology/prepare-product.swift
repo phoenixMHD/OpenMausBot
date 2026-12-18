@@ -102,7 +102,8 @@ func whiteCatalogueCutout(_ source: CGImage) -> CGImage? {
             minY = min(minY, index / width); maxY = max(maxY, index / width)
         }
         guard maxX - minX >= 29, maxY - minY >= 29, let image = context.makeImage() else { return nil }
-        return image.cropping(to: CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1))
+        let bounds = CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+        return image.cropping(to: bounds.insetBy(dx: -3, dy: -3).intersection(CGRect(x: 0, y: 0, width: width, height: height)))
     }
 }
 

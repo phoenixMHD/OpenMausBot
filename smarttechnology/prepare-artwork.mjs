@@ -1,0 +1,69 @@
+import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {existsSync,mkdirSync,readFileSync,writeFileSync,realpathSync,renameSync} from 'node:fs';
+import {join,resolve,relative,isAbsolute,dirname,basename} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {prepareProductImage} from './prepare-image.mjs';
+import {renderPoster,validatePoster} from './render-poster.mjs';
+
+const read=path=>JSON.parse(readFileSync(path,'utf8'));
+const hash=path=>createHash('sha256').update(readFileSync(path)).digest('hex');
+const save=(path,value)=>{writeFileSync(path+'.tmp',JSON.stringify(value,null,2)+'\n',{mode:0o600});renameSync(path+'.tmp',path);};
+function privateFile(state,path) {
+ const child=relative(realpathSync(state),realpathSync(path));
+ if(child.startsWith('..') || isAbsolute(child))throw new Error('Use private working-folder files.');
+ return realpathSync(path);
+}
+function freshQuote(state,id) {
+ const result=spawnSync('python3',[fileURLToPath(new URL('./daily_products.py',import.meta.url)),'quote','--state',state,'--product',id],{encoding:'utf8',timeout:180000,maxBuffer:1024*1024});
+ if(result.status!==0 || result.error)throw new Error(`Fresh quote failed: ${result.error?.message ?? result.stderr.slice(-900)}`);
+ return JSON.parse(result.stdout);
+}
+
+export function buildArtwork(state,id,briefPath,output,services={quote:freshQuote,prepare:prepareProductImage,render:renderPoster}) {
+ state=realpathSync(state);output=resolve(output);
+ const parent=realpathSync(dirname(output));output=join(parent,basename(output));
+ if(!relative(state,output) || relative(state,output).startsWith('..') || existsSync(output))throw new Error('Use a new private artwork directory.');
+ privateFile(state,dirname(output));
+ const workflow=read(join(state,'workflow.json')),brief=read(privateFile(state,briefPath));
+ const ledger=read(join(state,'daily-ledger.json'));
+ const networks=['facebook','instagram'].filter(n=>!ledger.intents.some(r=>r.product_id===id && r.network===n && (r.format??'feed')==='feed' && r.status!=='held'));
+ if(!networks.length)throw new Error('Product already has publication intents; never prepare a repost.');
+ const quote=services.quote(state,id),observation=read(join(state,'products.json')).products[id].source_observation;
+ const backgroundPath=brief.background_path ?? workflow.daily.approved_backgrounds.at(-1);
+ if(!workflow.daily.approved_backgrounds.includes(backgroundPath))throw new Error('Use an approved Luna background.');
+ const background=privateFile(state,backgroundPath),logo=privateFile(state,workflow.approved_logo);
+ const source=privateFile(state,observation.local_image);
+ const plan=validatePoster({headline:brief.headline,subline:brief.subline,specifications:brief.specifications,cta:'پەیوەندیمان پێوە بکەن.',presentation:'catalogue',format:'feed',price:quote.sale_price});
+ for(const spec of plan.specifications)if(/[,\n/]/.test(spec.value) || (spec.value.match(/\b\d+(?:\.\d+)?\s*(?:GB|TB|MB)\b/gi)??[]).length>1 || !observation.specifications.some(s=>s.label===spec.label && s.value===spec.value))throw new Error('Specifications must exactly match verified source rows; do not select from variant lists.');
+ const copy=[plan.headline,plan.subline,...networks.map(n=>brief.captions?.[n])];
+ if(copy.some(x=>typeof x!=='string' || !x.trim() || x.length>2200 || /(?:IQD|USD|دینار|دۆلار|\$)/i.test(x) || observation.sku && x.toLowerCase().includes(observation.sku.toLowerCase())))throw new Error('Supply captions without private SKU codes or prices; the helper adds the fresh approved price.');
+ mkdirSync(output,{mode:0o700});
+ const planPath=join(output,'plan.json');save(planPath,plan);save(join(output,'quote.json'),quote);
+ const isolation=services.prepare(source,logo,join(output,'scene.png'),background);save(join(output,'isolation.json'),isolation);
+ const poster=join(output,'poster.png'),render=services.render(background,isolation.cutout,logo,planPath,poster);save(join(output,'render.json'),render);
+ const paths={source,cutout:isolation.cutout,poster,plan:planPath,background,logo};
+ const hashes=Object.fromEntries(Object.entries(paths).map(([k,p])=>[k,hash(p)]));
+ const bundlePath=join(output,'bundle.json');
+ const packages=networks.map(network=>({product_id:id,network,format:'feed',caption:`${brief.captions[network]}\n${quote.sale_price.amount.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} دینار — گەیاندن لەخۆدەگرێت.`,media_path:poster,media_review:{passed:false,sha256:hashes.poster,render_receipt:render},source_fingerprint:quote.source_fingerprint,sale_price:quote.sale_price,review_evidence:null,media_url:null,scheduled_at:null}));
+ const bundle={observed_at:new Date().toISOString(),product_id:id,paths,hashes,packages,poster,bundle_path:bundlePath,requires_visual_review:true};
+ save(bundlePath,bundle);return bundle;
+}
+
+export function approveArtwork(state,bundlePath,review) {
+ state=realpathSync(state);bundlePath=privateFile(state,bundlePath);const bundle=read(bundlePath);
+ if(!['source_matches','background_removed','edges_clean','copy_and_price_correct'].every(k=>review[k]===true) || typeof review.observations!=='string' || review.observations.trim().length<20 || JSON.stringify(review.hashes)!==JSON.stringify(bundle.hashes))throw new Error('Actual source/cutout/poster visual review with matching hashes is required.');
+ for(const [key,path] of Object.entries(bundle.paths))if(hash(privateFile(state,path))!==bundle.hashes[key])throw new Error('Reviewed artwork or source changed.');
+ const evidence=join(dirname(bundlePath),'visual-review.json');save(evidence,{...review,observed_at:new Date().toISOString(),product_id:bundle.product_id,paths:bundle.paths});
+ const packages=bundle.packages.map(p=>({...p,review_evidence:evidence,media_review:{...p.media_review,passed:true}}));
+ const result={observed_at:new Date().toISOString(),packages,holds:[]};
+ save(join(dirname(bundlePath),'accepted-packages.json'),result);
+ mkdirSync(join(state,'source-checks'),{recursive:true,mode:0o700});save(join(state,'source-checks/prepared-feed-packages.json'),result);return result;
+}
+
+if(process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
+ const [mode,state,...args]=process.argv.slice(2);
+ if(mode==='build' && args.length===3)console.log(JSON.stringify(buildArtwork(state,...args)));
+ else if(mode==='approve' && args.length===2)console.log(JSON.stringify(approveArtwork(state,args[0],read(privateFile(state,args[1])))));
+ else throw new Error('Usage: prepare-artwork.mjs build STATE PRODUCT_ID BRIEF.json NEW_DIRECTORY | approve STATE BUNDLE.json VISUAL_REVIEW.json');
+}

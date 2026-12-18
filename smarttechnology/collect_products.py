@@ -39,17 +39,27 @@ class PublicRedirect(urllib.request.HTTPRedirectHandler):
         )
 
 
+def read_response(response, clock=time.monotonic):
+    deadline = clock() + 25
+    chunks, size = [], 0
+    while True:
+        if clock() >= deadline:
+            raise TimeoutError("Supplier response exceeded the 25-second read budget")
+        chunk = response.read1(64 * 1024)
+        if not chunk:
+            return b"".join(chunks)
+        size += len(chunk)
+        if size > 20 * 1024 * 1024:
+            raise ValueError("Source response exceeds 20 MiB")
+        chunks.append(chunk)
+
+
 def read_url(url):
     checked_url(url)
     time.sleep(0.75)
     request = urllib.request.Request(url, headers={"User-Agent": AGENT})
-    with urllib.request.build_opener(PublicRedirect()).open(
-        request, timeout=25
-    ) as response:
-        data = response.read(20 * 1024 * 1024 + 1)
-        if len(data) > 20 * 1024 * 1024:
-            raise ValueError("Source response exceeds 20 MiB")
-        return data, response.headers.get_content_type()
+    with urllib.request.build_opener(PublicRedirect()).open(request, timeout=10) as response:
+        return read_response(response), response.headers.get_content_type()
 
 
 def compact(text):
@@ -314,10 +324,16 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
                 if current in visited:
                     continue
                 visited.add(current)
-                raw, content_type = page(current)
-                if content_type != "text/html":
-                    raise ValueError("Collection did not return HTML")
-                html = raw.decode("utf-8")
+                if not robots.can_fetch(AGENT, current):
+                    raise ValueError("Supplier robots policy disallows this URL")
+                try:
+                    raw, content_type = page(current)
+                    if content_type != "text/html":
+                        raise ValueError("Collection did not return HTML")
+                    html = raw.decode("utf-8")
+                except (OSError, ValueError) as error:
+                    errors.append({"url": current, "error_type": type(error).__name__, "error": str(error)[:300]})
+                    continue
                 for link in discover(html, current):
                     candidates.setdefault(link, (collection, current))
                 if refresh_url in candidates:
@@ -354,7 +370,7 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
                 if content_type != "text/html":
                     raise ValueError("Product did not return HTML")
                 observation = parse_product(raw.decode("utf-8"), url) | {
-                    "observed_at": stamp,
+                    "observed_at": datetime.now(timezone.utc).isoformat(),
                     "source_sha256": hashlib.sha256(raw).hexdigest(),
                     "collection_url": candidates[url][0],
                     "collection_page": candidates[url][1],
@@ -403,6 +419,7 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
                     "id": key,
                     "source_observation": observation,
                 }
+                atomic_json(path, catalog)
                 results.append({"id": key, "source_observation": observation})
             except (OSError, ValueError) as error:
                 errors.append(

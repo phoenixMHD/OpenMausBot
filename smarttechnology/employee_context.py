@@ -20,6 +20,7 @@ def employee_context(state, role):
         'workflow_path': str(state / 'workflow.json'),
         'daily_helper': workflow['daily']['script'],
         'publishing_helper': str(Path(workflow['daily']['script']).with_name('native_feeds.py')) if workflow['daily'].get('provider') == 'meta' else workflow['daily']['script'],
+        'artwork_helper': str(Path(workflow['daily']['script']).with_name('prepare-artwork.mjs')),
         'message_time_script': str(Path(workflow['daily']['script']).with_name('message-time.mjs')),
         'helper_usage': 'python3 DAILY_HELPER plan --state STATE_FOLDER; quote requires --product SAVED_ID; snapshot requires --input INPUT.json and validates canonical fields before saving metricool.json',
         'snapshot_fields': ['brand_id', 'identity_verified', 'observed_at', 'connections', 'quota', 'posts'],

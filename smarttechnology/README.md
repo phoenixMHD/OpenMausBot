@@ -583,3 +583,31 @@ Native scheduled-container labels can conflict with a real published post.
 Reconcile Planner/Published and the actual public page before declaring failure.
 Failed receipts require published_lookup_completed:true and published_matches:0
 along with explicit failure evidence; a label alone must not free daily capacity.
+
+### Finish artwork before publication
+
+Native slots first reuse saved unposted catalogue candidates and obtain a targeted
+fresh quote. Discovery is a fallback, not a prerequisite for every product.
+`node prepare-artwork.mjs build STATE PRODUCT_ID BRIEF.json NEW_DIRECTORY`
+refreshes the exact product, isolates its original image, renders using the approved
+Luna background/logo and saves two complete but unapproved network drafts.
+The brief contains headline, subline, two or three exact unambiguous source
+specification rows, and captions for facebook/instagram; the helper supplies
+the approved fresh price to artwork and captions. Brief captions must omit prices. Existing parent directory is required.
+After actual source/cutout/poster inspection, write a visual review with
+source_matches, background_removed, edges_clean, copy_and_price_correct,
+observations and the bundle's hashes. `approve STATE BUNDLE.json REVIEW.json`
+validates unchanged files and saves the paired packages for Azad. It never sends.
+Rendering or failed visual review is an item hold; simply stopping after a quote
+is incomplete work. Native reservation still independently enforces source,
+price, daily capacity, background-removal receipts and publication history.
+Supplier reads have a 10-second socket timeout and 25-second streaming read
+budget (an in-progress read can take the socket timeout to terminate). A failed
+collection page does not prevent healthy approved pages from being collected;
+robots denial still fails closed. Each observed product is checkpointed privately.
+
+The white-background isolator retains up to three pixels of the originally
+removed source background around the product. It does not add transparency to
+an opaque photo: flood-removal and the final alpha/perimeter checks still run.
+This prevents a correctly isolated rectangular tablet being rejected solely
+because its tightly cropped bounds contain almost no transparent pixels.

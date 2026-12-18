@@ -29,8 +29,8 @@ test('white catalogue backgrounds preserve separate accessories and trim empty b
     writeFileSync(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFAAAAAyCAIAAABET8urAAAAc0lEQVR4nO3PwRGAIBAEQSIxMEM0CFPT9z3gg8UB9tQGsF2en1WyD4wOePeAY8d5f7gxpHbAMWBgYGDg1IBjwMDAwMCpAceAgYGBgVMDjgEDAwMDpwYcmxN8NesCzxkwcD3gFQIGrrckuCfg3QPePeDdewHyScs/ru81EAAAAABJRU5ErkJggg==', 'base64'));
     const result = prepareProductImage(source, source, join(folder, 'scene.png'), source);
     assert.equal(result.isolation_method, 'border_connected_white_background');
-    assert.equal(result.cutout_width, 60);
-    assert.equal(result.cutout_height, 38);
+    assert.equal(result.cutout_width, 66);
+    assert.equal(result.cutout_height, 44);
     assert.equal(result.requires_visual_review, true);
     assert.equal(result.published, false);
   } finally { rmSync(folder, { recursive: true, force: true }); }
@@ -83,8 +83,8 @@ test('pale silver product bodies are not flood-filled as white background', { sk
     writeFileSync(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFAAAAA8CAIAAAB+RarbAAAAb0lEQVR4nO3PsQ3AIAADQfZfNV1KKkagQEpkcz/B35iXNf4e+Drg9oDbA24PuL0N+A3sFPxEBQwMDBwVMDAwcFTAwMDAUQEDAwNHBQwMDBwVMDAwcFTAwMDAUQEDb8FxHYH7Am4PuD3g9oDbuw68ALCNW9A0UUvuAAAAAElFTkSuQmCC', 'base64'));
     const result = prepareProductImage(source, source, join(folder, 'scene.png'), source);
     assert.equal(result.isolation_method, 'border_connected_white_background');
-    assert.equal(result.cutout_width, 60);
-    assert.equal(result.cutout_height, 40);
+    assert.equal(result.cutout_width, 66);
+    assert.equal(result.cutout_height, 46);
     const probe = join(folder, 'silver-probe.swift');
     writeFileSync(probe, `import AppKit
 import ImageIO
