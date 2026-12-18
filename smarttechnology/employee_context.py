@@ -1,6 +1,7 @@
 import argparse
 import json
 from pathlib import Path
+from daily_products import sale_price
 
 
 def employee_context(state, role):
@@ -32,10 +33,41 @@ def employee_context(state, role):
         'inbox': workflow.get('inbox'),
         'specialists': workflow.get('specialists'),
         'report': {key: report.get(key) for key in ['date', 'allowance_today', 'holds', 'source_check']},
-        'products': [{'id': item.get('id'), 'title': item.get('source_observation', item).get('title'), 'sku': item.get('source_observation', item).get('sku'), 'hold': item.get('hold')} for item in items],
+        'products': [{'id': item.get('id'), 'title': item.get('source_observation', item).get('title'), 'sku': item.get('source_observation', item).get('sku'), 'hold': item.get('hold'), 'source_holds': item.get('source_observation', {}).get('holds', []), 'availability': item.get('source_observation', {}).get('availability')} for item in items],
         'intents': [{key: item.get(key) for key in ['id', 'product_id', 'network', 'status', 'native_url']} for item in ledger.get('intents', [])],
         'policy': 'Use existing helpers for every live gate/reservation. No uncertain or failed write retries. This summary is not fresh source, account or quota verification.'
     }
+    if role == 'manager':
+        candidates = []
+        for item in items:
+            obs = item.get('source_observation', {})
+            if obs.get('holds') or obs.get('availability') != 'in_stock' or obs.get('condition') != 'new':
+                continue
+            used = any(r.get('format', 'feed') == 'feed' and r['status'] != 'held'
+                       and (r.get('product_id') == item.get('id')
+                            or bool(obs.get('sku')) and r.get('sku') == obs['sku']
+                            or bool(obs.get('url')) and r.get('source_url') == obs['url'])
+                       for r in ledger.get('intents', []))
+            if used:
+                continue
+            try:
+                price = sale_price(obs, workflow)
+            except (ValueError, KeyError):
+                continue
+            candidates.append({'id': item['id'], 'title': obs.get('title'),
+                               'sale_price_requires_fresh_quote': price,
+                               'specifications': obs.get('specifications', []),
+                               'source_observed_at': obs.get('observed_at')})
+        approved = []
+        for receipt in workflow.get('daily', {}).get('reviewed_artwork_receipts', []):
+            path = Path(receipt)
+            if path.is_file() and path.resolve().is_relative_to(state):
+                review = json.loads(path.read_text())
+                if review.get('passed') is True:
+                    approved.append(review.get('product_id'))
+        candidates.sort(key=lambda c: c['id'] not in approved)
+        result['preparation_candidates'] = candidates[:12]
+        result['candidate_policy'] = 'Saved eligible unposted candidates only; refresh their exact quote before artwork. Empty candidates require discovery, not a held/out-of-stock product.'
     if role == 'publisher':
         result.pop('inbox')
     else:

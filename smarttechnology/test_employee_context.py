@@ -34,6 +34,21 @@ class EmployeeContextTest(unittest.TestCase):
             self.assertEqual(context['products'][0]['title'], 'iMac M4')
             self.assertEqual(context['products'][0]['id'], 'p')
 
+    def test_manager_candidates_exclude_stock_holds_and_existing_intents(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state=Path(folder)
+            workflow={'daily':{'script':'/repo/daily_products.py'},'pricing':{'automation_rules':[{'owner_approved':True,'currency':'IQD','min_source_price':100000,'markup_percent':20,'delivery_included':True}]}}
+            (state/'workflow.json').write_text(json.dumps(workflow))
+            base={'title':'Product','sku':'A','availability':'in_stock','condition':'new','holds':[],'selected_source_price':{'amount':'200000','currency':'IQD'},'specifications':[]}
+            rows={id:{'id':id,'source_observation':dict(base,sku=id,**extra)} for id,extra in [('good',{}),('out',{'holds':['out_of_stock'],'availability':'out_of_stock'}),('used',{})]}
+            (state/'products.json').write_text(json.dumps({'products':rows}))
+            (state/'daily-ledger.json').write_text(json.dumps({'intents':[{'id':'i','product_id':'used','network':'facebook','status':'uncertain'}]}))
+            context=employee_context(state,'manager')
+            self.assertIn('out_of_stock',next(p for p in context['products'] if p['id']=='out')['source_holds'])
+            self.assertIn('good',[p['id'] for p in context['preparation_candidates']])
+            self.assertNotIn('out',[p['id'] for p in context['preparation_candidates']])
+            self.assertNotIn('used',[p['id'] for p in context['preparation_candidates']])
+
     def test_missing_configuration_is_an_error_not_an_empty_success(self):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(FileNotFoundError):
