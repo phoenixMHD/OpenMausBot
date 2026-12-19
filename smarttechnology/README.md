@@ -664,3 +664,8 @@ gates permit a write. Review validation is called for false flags too, to
 record a durable failure hold; false flags never approve or authorize a post.
 Bare or multiple core-count source strings are omitted from automatic briefs
 because they do not establish a specific CPU/GPU configuration.
+
+The qualified preparation queue prefers previously accepted artwork first,
+then the most recently observed eligible products. Held/used products stay
+excluded. This avoids exhausting old catalogue order before newly collected
+in-stock products get their first artwork attempt.

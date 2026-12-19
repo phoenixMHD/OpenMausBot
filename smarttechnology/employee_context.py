@@ -68,6 +68,7 @@ def employee_context(state, role, candidate_limit=12):
                 review = json.loads(path.read_text())
                 if review.get('passed') is True:
                     approved.append(review.get('product_id'))
+        candidates.sort(key=lambda c: c.get('source_observed_at') or '', reverse=True)
         candidates.sort(key=lambda c: c['id'] not in approved)
         result['preparation_candidates'] = candidates[:candidate_limit] if candidate_limit is not None else candidates
         result['candidate_policy'] = 'Saved eligible unposted candidates only; refresh their exact quote before artwork. Empty candidates require discovery, not a held/out-of-stock product.'

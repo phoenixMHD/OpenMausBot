@@ -57,9 +57,10 @@ class EmployeeContextTest(unittest.TestCase):
             state=Path(folder)
             w={'daily':{'script':'/repo/daily_products.py'},'pricing':{'automation_rules':[{'owner_approved':True,'currency':'IQD','min_source_price':100000,'markup_percent':20,'delivery_included':True}]}}
             (state/'workflow.json').write_text(json.dumps(w))
-            rows={str(i):{'id':str(i),'source_observation':{'title':'Product','sku':str(i),'availability':'in_stock','condition':'new','holds':[],'selected_source_price':{'amount':'200000','currency':'IQD'}}} for i in range(13)}
+            rows={str(i):{'id':str(i),'source_observation':{'title':'Product','sku':str(i),'observed_at':f'2026-12-19T00:00:{i:02d}+00:00','availability':'in_stock','condition':'new','holds':[],'selected_source_price':{'amount':'200000','currency':'IQD'}}} for i in range(13)}
             (state/'products.json').write_text(json.dumps({'products':rows}))
             self.assertEqual(len(employee_context(state,'manager')['preparation_candidates']),12)
+            self.assertEqual(employee_context(state,'manager')['preparation_candidates'][0]['id'],'12')
             self.assertEqual(len(employee_context(state,'manager',candidate_limit=None)['preparation_candidates']),13)
 
     def test_missing_configuration_is_an_error_not_an_empty_success(self):
