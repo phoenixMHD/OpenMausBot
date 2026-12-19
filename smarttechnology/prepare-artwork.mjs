@@ -75,8 +75,9 @@ export function nextArtwork(state, build=buildArtwork) {
   const source=products[candidate.id].source_observation;
   const specs=[];
   for(const row of source.specifications??[]) {
-   if(/^(?:core[-‑ ]?\d+|\d+[-‑ ]?core)$/i.test(row.value) || specs.some(s=>s.label===row.label) || /[,\n/+]/.test(row.value) || row.label.length>30 || row.value.length>30 || !/\d/.test(row.value) || (row.value.match(/\b\d+(?:\.\d+)?\s*(?:GB|TB|MB|[-‑ ]?cores?)\b/gi)??[]).length>1)continue;
-   specs.push(row);if(specs.length===2)break;
+   const label={ram:'ڕام','رام':'ڕام',rom:'بۆشایی هەڵگرتن',storage:'بۆشایی هەڵگرتن','ڕۆم':'بۆشایی هەڵگرتن'}[row.label.toLowerCase()] ?? row.label;
+   if(/^(?:core[-‑ ]?\d+|\d+[-‑ ]?core)$/i.test(row.value) || specs.some(s=>s.label===label) || /[,\n/+]/.test(row.value) || row.label.length>30 || row.value.length>30 || !/\d/.test(row.value) || (row.value.match(/\b\d+(?:\.\d+)?\s*(?:GB|TB|MB|[-‑ ]?cores?)\b/gi)??[]).length>1)continue;
+   specs.push(label===row.label ? row : {...row,label,source_label:row.label});if(specs.length===2)break;
   }
   const headline=source.title.replaceAll(source.sku || '\0','').trim();
   if(specs.length!==2 || !headline || headline.length>60)continue;

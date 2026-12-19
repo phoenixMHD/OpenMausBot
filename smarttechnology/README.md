@@ -657,6 +657,10 @@ artwork selector reads the full qualified queue through --all-candidates,
 so twelve unsuitable saved descriptions cannot hide usable products farther
 down the catalogue. Its bounded source attempts and daily write limits remain.
 
+Automatic briefs use the approved Sorani labels ڕام and بۆشایی هەڵگرتن for
+RAM and storage. The original supplier label stays in source_label; values
+must still match the fresh source exactly and visual review remains required.
+
 A stale native snapshot returns zero publishing pairs but does not prevent
 local preparation: preparation_product_pairs_this_slot supplies that separate
 bounded goal. Azad refreshes native readiness before the unchanged reservation
