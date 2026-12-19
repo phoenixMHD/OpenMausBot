@@ -123,4 +123,8 @@ test('native slots keep bounded sequential pairs, independent inbox and strict s
   assert.match(prompt,/account-wide native blocker/);
   assert.match(prompt,/Held or attempted products never count toward that goal/);
   assert.match(prompt,/without redrawing when an exact fresh quote matches/);
+  assert.match(prompt,/PRIORITY: inspect .*source-checks\/prepared-feed-packages.json/);
+  assert.match(prompt,/Do not run next, build or correct while a matching reviewed pair is waiting/);
+  const leadSkill=readFileSync(new URL('./team-lead/SKILL.md',import.meta.url),'utf8');
+  assert.match(leadSkill,/Preserve other prepared packages and holds/);
 });
