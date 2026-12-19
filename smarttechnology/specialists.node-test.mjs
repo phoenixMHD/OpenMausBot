@@ -114,9 +114,11 @@ test('manager delegates narrow jobs and validates evidence instead of doing thei
 });
 
 
-test('native slots keep one product pair per run, independent inbox and strict shared history',()=>{
+test('native slots keep bounded sequential pairs, independent inbox and strict shared history',()=>{
   const prompt=nativeDailyPrompt('/state',{publisher:'publisher-id',customer_care:'care-id'});
   assert.match(prompt,/publisher-id/);assert.match(prompt,/care-id/);assert.match(prompt,/confirm Narin.*is idle/);assert.match(prompt,/ONE distinct unposted/);
   assert.match(prompt,/20–30 minutes/);assert.match(prompt,/Narin.s separate inbox/);
   assert.match(prompt,/never repost an old product/);assert.match(prompt,/no ordinary routine may consume a pilot/);
+  assert.match(prompt,/An item-specific source\/media hold does not end the slot/);
+  assert.match(prompt,/account-wide native blocker/);
 });
