@@ -625,3 +625,10 @@ its bytes match the saved SHA256 filename. A changed URL, modified/missing
 file or expired cache requires a new image download. Price, stock, exact
 variant and collection membership always require the normal fresh source
 request; the image cache never substitutes for those checks.
+
+Native Meta hours/minutes are keyboard-controlled spinbuttons. Their input
+value can remain empty; read the rendered digits/aria-valuenow instead.
+ArrowUp/ArrowDown followed by Tab retained changes independently for both
+networks in a cancelled empty-composer test on 19 December. Publisher guidance
+uses that verified method and still requires a fresh quote, correct future
+slot, durable reservation and independent native read-back.
