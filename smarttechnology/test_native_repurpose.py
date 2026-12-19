@@ -13,6 +13,18 @@ NOW = datetime(2026, 12, 12, 12, tzinfo=timezone.utc)
 
 
 class NativeRepurposeTests(unittest.TestCase):
+    def test_marketplace_daily_capacity_counts_uncertain_and_failed_without_counting_feeds(self):
+        self.workflow['repurpose']['routes']['facebook_marketplace'] = {'daily_limit': 2}
+        rows = [{'route': 'facebook_marketplace', 'product_id': str(i), 'status': status,
+                 'created_at': NOW.isoformat()} for i, status in enumerate(['uncertain', 'failed', 'held'])]
+        rows.append({**rows[0], 'route': 'facebook_story', 'product_id': 'other'})
+        self.assertEqual(native.marketplace_remaining(self.workflow, {'intents': rows}, NOW), 0)
+        self.assertEqual(native.marketplace_remaining(self.workflow, {'intents': rows}, NOW.replace(day=13)), 2)
+        boundary = {'intents': [{**rows[0], 'created_at': '2026-12-12T22:00:00+00:00'}]}
+        self.assertEqual(native.marketplace_remaining(self.workflow, boundary, NOW.replace(day=13)), 1)
+        self.workflow['repurpose']['routes']['facebook_marketplace']['daily_limit'] = 0
+        self.assertIsNone(native.marketplace_remaining(self.workflow, {'intents': []}, NOW))
+
     def test_personal_marketplace_account_does_not_relax_publication_urls(self):
         url = 'https://www.facebook.com/profile.php?id=123'
         def hold(candidate):
@@ -158,7 +170,7 @@ class NativeRepurposeTests(unittest.TestCase):
 
     def test_marketplace_requires_approved_account_category_location_and_source_condition(self):
         self.package['route'] = 'facebook_marketplace'
-        self.workflow['repurpose']['routes']['facebook_marketplace'] = {'enabled': True, 'pilot_authorized': True,
+        self.workflow['repurpose']['routes']['facebook_marketplace'] = {'enabled': True, 'pilot_authorized': True, 'daily_limit': 1,
             'account_url': 'https://facebook.com/example/', 'location': 'Owner verified city'}
         self.accounts['facebook_marketplace'] = {**self.accounts['facebook_story'], 'account_url': 'https://facebook.com/example/'}
         self.save()
@@ -169,6 +181,14 @@ class NativeRepurposeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'listing'): native.reserve(self.state, self.package, NOW, pilot=True)
         self.package['listing']['location'] = 'Owner verified city'
         self.assertEqual(native.reserve(self.state, self.package, NOW, pilot=True)['format'], 'marketplace')
+        before = (self.state/'daily-ledger.json').read_bytes()
+        with self.assertRaisesRegex(ValueError, 'daily capacity'):
+            native.reserve(self.state, self.package, NOW, pilot=True)
+        self.assertEqual((self.state/'daily-ledger.json').read_bytes(), before)
+        self.accounts['facebook_marketplace']['observed_at'] = NOW.replace(day=13).isoformat()
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'already has a native intent'):
+            native.reserve(self.state, self.package, NOW.replace(day=13), pilot=True)
 
     def test_pending_jobs_exclude_existing_uncertain_stories_and_blocked_routes(self):
         row = native.reserve(self.state, self.package, NOW)

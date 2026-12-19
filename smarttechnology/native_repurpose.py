@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from collect_products import atomic_json, collect
 from daily_products import load, locked, product_hold, read_ledger, recent, sale_price, sha256, source_fingerprint, validate_background_removal
@@ -12,6 +13,27 @@ from daily_products import load, locked, product_hold, read_ledger, recent, sale
 
 ROUTES = {'facebook_story': ('facebook', 'story'), 'instagram_story': ('instagram', 'story'),
           'facebook_marketplace': ('facebook', 'marketplace')}
+
+
+def marketplace_remaining(workflow, ledger, now):
+    limit = workflow.get('repurpose', {}).get('routes', {}).get('facebook_marketplace', {}).get('daily_limit')
+    if type(limit) is not int or limit < 1:
+        return None
+    today = now.astimezone(ZoneInfo('Asia/Baghdad')).date()
+    used = set()
+    for row in ledger['intents']:
+        if row.get('route') != 'facebook_marketplace' or row.get('status') == 'held':
+            continue
+        try:
+            created = datetime.fromisoformat(row['created_at'])
+            if created.tzinfo is None:
+                raise ValueError('Missing time zone')
+            if created.astimezone(ZoneInfo('Asia/Baghdad')).date() != today:
+                continue
+        except (KeyError, ValueError, TypeError):
+            pass
+        used.add(row.get('product_id') or row['id'])
+    return max(0, limit - len(used))
 
 
 def native_url(url, network, format=None):
@@ -74,6 +96,7 @@ def parent_feed(ledger, product_id, network, parent_id):
 def plan(state, now):
     workflow = load(state / 'workflow.json', {})
     ledger, jobs = read_ledger(state), []
+    remaining = marketplace_remaining(workflow, ledger, now)
     accounts = load(state / 'native-accounts.json', {})
     products = load(state / 'products.json', {'products': {}})['products']
     for parent in ledger['intents']:
@@ -87,9 +110,13 @@ def plan(state, now):
             hold = route_hold(workflow, accounts, key, now) or product_hold(products[parent['product_id']], workflow, now)
             if not hold and workflow['repurpose']['routes'][key].get('pilot', {}).get('passed') is not True:
                 hold = 'Native format pilot pending'
+            if key == 'facebook_marketplace' and not remaining:
+                hold = 'Marketplace daily capacity exhausted or not configured'
             jobs.append({'product_id': parent['product_id'], 'parent_intent_id': parent['id'], 'route': key,
                 'format': format, 'status': existing['status'] if existing else 'pending', 'hold': hold})
-    return {'jobs': jobs, 'pending_jobs': [job for job in jobs if job['status'] == 'pending'
+    return {'remaining_by_route': {'facebook_marketplace': remaining},
+        'jobs': jobs, 'pending_jobs': [job for job in jobs if job['status'] == 'pending'
+        and (job['route'] != 'facebook_marketplace' or remaining)
         and workflow.get('repurpose', {}).get('enabled') is True
         and workflow.get('repurpose', {}).get('routes', {}).get(job['route'], {}).get('enabled') is True
         and not workflow.get('repurpose', {}).get('routes', {}).get(job['route'], {}).get('hold')],
@@ -109,6 +136,8 @@ def reserve(state, package, now, pilot=False):
         if workflow.get('asset_reuse_permission', {}).get('status') != 'owner_confirmed':
             raise ValueError('Supplier asset reuse must be confirmed')
         ledger = read_ledger(state)
+        if key == 'facebook_marketplace' and not marketplace_remaining(workflow, ledger, now):
+            raise ValueError('Marketplace daily capacity exhausted or not configured')
         product = load(state / 'products.json')['products'][package['product_id']]
         obs, route = product['source_observation'], workflow['repurpose']['routes'][key]
         parent = parent_feed(ledger, product['id'], network, package['parent_intent_id'])

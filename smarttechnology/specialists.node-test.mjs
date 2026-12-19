@@ -132,7 +132,9 @@ test('native slots keep bounded sequential pairs, independent inbox and strict s
   assert.match(prompt,/Held or attempted products never count toward that goal/);
   assert.match(prompt,/without redrawing when an exact fresh quote matches/);
   assert.match(prompt,/due scheduled and uncertain Meta intents/);
-  assert.match(prompt,/When preparation_product_pairs_this_slot is zero, save a compact completion report and exit without discovery, rendering or browser work/);
+  assert.match(prompt,/remaining_by_route.facebook_marketplace/);
+  assert.match(prompt,/never use --pilot in a regular run/);
+  assert.match(prompt,/When preparation_product_pairs_this_slot is zero, skip feed work and continue directly to step 6/);
   assert.match(prompt,/PRIORITY: inspect .*source-checks\/prepared-feed-packages.json/);
   assert.match(prompt,/Do not run next, build or correct while a matching reviewed pair is waiting/);
   const leadSkill=readFileSync(new URL('./team-lead/SKILL.md',import.meta.url),'utf8');

@@ -706,3 +706,12 @@ White-matte cleanup removes only disconnected near-white components of at most
 16 source pixels. The image regression retains the separate 25-pixel pale
 accessory, coloured accessories, enclosed white details and complete product
 interiors. Actual source/cutout/poster review remains mandatory.
+
+Marketplace uses its own owner-configured `repurpose.routes.facebook_marketplace.daily_limit`
+and Baghdad calendar-day counter in the existing ledger. Every non-held intent,
+including uncertain, review-pending and failed submissions, consumes capacity.
+Old products remain duplicate-blocked after the daily counter resets. Missing
+or invalid limits block new Marketplace reservations. The same Saman routine
+processes eligible Marketplace items after feed work, even when feed capacity
+is exhausted, with the same shared-browser and active-work budget. Feed counts
+are separate. The seller and public city come from the existing route settings.
