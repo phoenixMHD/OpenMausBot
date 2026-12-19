@@ -52,6 +52,16 @@ class EmployeeContextTest(unittest.TestCase):
             (state/'source-checks/prepared-feed-packages.json').write_text(json.dumps({'packages':[],'holds':[{'product_id':'good','reason':'review rejected'}]}))
             self.assertEqual(employee_context(state,'manager')['preparation_candidates'],[])
 
+    def test_programmatic_selection_can_read_beyond_the_compact_shortlist(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state=Path(folder)
+            w={'daily':{'script':'/repo/daily_products.py'},'pricing':{'automation_rules':[{'owner_approved':True,'currency':'IQD','min_source_price':100000,'markup_percent':20,'delivery_included':True}]}}
+            (state/'workflow.json').write_text(json.dumps(w))
+            rows={str(i):{'id':str(i),'source_observation':{'title':'Product','sku':str(i),'availability':'in_stock','condition':'new','holds':[],'selected_source_price':{'amount':'200000','currency':'IQD'}}} for i in range(13)}
+            (state/'products.json').write_text(json.dumps({'products':rows}))
+            self.assertEqual(len(employee_context(state,'manager')['preparation_candidates']),12)
+            self.assertEqual(len(employee_context(state,'manager',candidate_limit=None)['preparation_candidates']),13)
+
     def test_missing_configuration_is_an_error_not_an_empty_success(self):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(FileNotFoundError):

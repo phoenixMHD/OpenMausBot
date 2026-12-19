@@ -36,7 +36,7 @@ export function buildArtwork(state,id,briefPath,output,services={quote:freshQuot
  const background=privateFile(state,backgroundPath),logo=privateFile(state,workflow.approved_logo);
  const source=privateFile(state,observation.local_image);
  const plan=validatePoster({headline:brief.headline,subline:brief.subline,specifications:brief.specifications,cta:'پەیوەندیمان پێوە بکەن.',presentation:'catalogue',format:'feed',price:quote.sale_price});
- for(const spec of plan.specifications)if(/[,\n/]/.test(spec.value) || (spec.value.match(/\b\d+(?:\.\d+)?\s*(?:GB|TB|MB)\b/gi)??[]).length>1 || !observation.specifications.some(s=>s.label===(spec.source_label??spec.label) && s.value===spec.value))throw new Error('Specifications must exactly match verified source rows; do not select from variant lists.');
+ for(const spec of plan.specifications)if(/[,\n/]/.test(spec.value) || (spec.value.match(/\b\d+(?:\.\d+)?\s*(?:GB|TB|MB|[-‑ ]?cores?)\b/gi)??[]).length>1 || !observation.specifications.some(s=>s.label===(spec.source_label??spec.label) && s.value===spec.value))throw new Error('Specifications must exactly match verified source rows; do not select from variant lists.');
  const copy=[plan.headline,plan.subline,...networks.map(n=>brief.captions?.[n])];
  if(copy.some(x=>typeof x!=='string' || !x.trim() || x.length>2200 || /(?:IQD|USD|دینار|دۆلار|\$)/i.test(x) || observation.sku && x.toLowerCase().includes(observation.sku.toLowerCase())))throw new Error('Supply captions without private SKU codes or prices; the helper adds the fresh approved price.');
  mkdirSync(output,{mode:0o700});
@@ -63,7 +63,7 @@ export function correctArtwork(state,bundlePath,build=buildArtwork) {
 
 export function nextArtwork(state, build=buildArtwork) {
  state=realpathSync(state);
- const context=spawnSync('python3',[fileURLToPath(new URL('./employee_context.py',import.meta.url)),'--state',state,'--role','manager'],{encoding:'utf8',timeout:15000,maxBuffer:1024*1024});
+ const context=spawnSync('python3',[fileURLToPath(new URL('./employee_context.py',import.meta.url)),'--state',state,'--role','manager','--all-candidates'],{encoding:'utf8',timeout:15000,maxBuffer:1024*1024});
  if(context.status!==0)throw new Error(`Could not load qualified preparation candidates: ${context.error?.message ?? context.stderr.slice(-600)}`);
  const candidates=JSON.parse(context.stdout).preparation_candidates;
  const workflow=read(join(state,'workflow.json')),products=read(join(state,'products.json')).products;
@@ -75,7 +75,7 @@ export function nextArtwork(state, build=buildArtwork) {
   const source=products[candidate.id].source_observation;
   const specs=[];
   for(const row of source.specifications??[]) {
-   if(/^(?:core[-‑ ]?\d+|\d+[-‑ ]?core)$/i.test(row.value) || specs.some(s=>s.label===row.label) || /[,\n/+]/.test(row.value) || row.label.length>30 || row.value.length>30 || !/\d/.test(row.value) || (row.value.match(/\b\d+(?:\.\d+)?\s*(?:GB|TB|MB)\b/gi)??[]).length>1)continue;
+   if(/^(?:core[-‑ ]?\d+|\d+[-‑ ]?core)$/i.test(row.value) || specs.some(s=>s.label===row.label) || /[,\n/+]/.test(row.value) || row.label.length>30 || row.value.length>30 || !/\d/.test(row.value) || (row.value.match(/\b\d+(?:\.\d+)?\s*(?:GB|TB|MB|[-‑ ]?cores?)\b/gi)??[]).length>1)continue;
    specs.push(row);if(specs.length===2)break;
   }
   const headline=source.title.replaceAll(source.sku || '\0','').trim();

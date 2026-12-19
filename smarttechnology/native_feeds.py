@@ -98,10 +98,11 @@ def plan(state, now):
     if type(maximum) is not int or not 1 <= maximum <= workflow['new_products_per_day']:
         raise ValueError('Choose a positive per-slot product limit within the daily target')
     slots_left = max(1, 19 - now.astimezone(ZoneInfo('Asia/Baghdad')).hour)
-    pairs = min(maximum, (max(left.values()) + slots_left - 1) // slots_left) if not holds else 0
+    preparation_pairs = min(maximum, (max(left.values()) + slots_left - 1) // slots_left) if workflow['daily'].get('enabled') is True else 0
+    pairs = preparation_pairs if not holds else 0
     return {**result, 'provider': 'meta', 'holds': holds, 'remaining_by_network': left,
         'allowance_today': sum(left.values()) if not holds else 0,
-        'daily_product_target': workflow['new_products_per_day'], 'product_pairs_this_slot': pairs, 'metricool_slots_consumed': 0}
+        'daily_product_target': workflow['new_products_per_day'], 'product_pairs_this_slot': pairs, 'preparation_product_pairs_this_slot': preparation_pairs, 'metricool_slots_consumed': 0}
 
 
 def reserve(state, package, now, pilot=False):

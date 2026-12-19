@@ -651,3 +651,16 @@ allows one local macOS Vision foreground-mask correction with alpha-edge
 refinement. It saves a separate brief and unapproved bundle; source/price and
 all visual, transparency/hash and publication checks remain mandatory. It
 never reinstates an opaque supplier background or permits a second correction.
+
+The model context remains a compact twelve-candidate shortlist. The local
+artwork selector reads the full qualified queue through --all-candidates,
+so twelve unsuitable saved descriptions cannot hide usable products farther
+down the catalogue. Its bounded source attempts and daily write limits remain.
+
+A stale native snapshot returns zero publishing pairs but does not prevent
+local preparation: preparation_product_pairs_this_slot supplies that separate
+bounded goal. Azad refreshes native readiness before the unchanged reservation
+gates permit a write. Review validation is called for false flags too, to
+record a durable failure hold; false flags never approve or authorize a post.
+Bare or multiple core-count source strings are omitted from automatic briefs
+because they do not establish a specific CPU/GPU configuration.

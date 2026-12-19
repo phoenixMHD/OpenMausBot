@@ -61,6 +61,7 @@ class NativeFeedTests(unittest.TestCase):
         self.snapshot['observed_at']='2000-01-01T00:00:00+00:00'
         daily.atomic_json(self.state/'meta-publishing.json',self.snapshot)
         self.assertEqual(native.plan(self.state,late)['product_pairs_this_slot'],0)
+        self.assertEqual(native.plan(self.state,late)['preparation_product_pairs_this_slot'],1)
 
     def test_old_opaque_artwork_approval_is_rejected_without_reserving(self):
         package = self.package()

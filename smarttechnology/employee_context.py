@@ -4,7 +4,7 @@ from pathlib import Path
 from daily_products import sale_price
 
 
-def employee_context(state, role):
+def employee_context(state, role, candidate_limit=12):
     state = Path(state).resolve()
     workflow = json.loads((state / 'workflow.json').read_text())
     def saved(name, default):
@@ -69,7 +69,7 @@ def employee_context(state, role):
                 if review.get('passed') is True:
                     approved.append(review.get('product_id'))
         candidates.sort(key=lambda c: c['id'] not in approved)
-        result['preparation_candidates'] = candidates[:12]
+        result['preparation_candidates'] = candidates[:candidate_limit] if candidate_limit is not None else candidates
         result['candidate_policy'] = 'Saved eligible unposted candidates only; refresh their exact quote before artwork. Empty candidates require discovery, not a held/out-of-stock product.'
     if role == 'publisher':
         result.pop('inbox')
@@ -90,5 +90,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--state', required=True, type=Path)
     parser.add_argument('--role', required=True, choices=['manager', 'publisher', 'customer_care'])
+    parser.add_argument('--all-candidates', action='store_true', help='Return the qualified queue for local programmatic selection, not model context')
     args = parser.parse_args()
-    print(json.dumps(employee_context(args.state, args.role), ensure_ascii=False, indent=2))
+    print(json.dumps(employee_context(args.state, args.role, candidate_limit=None if args.all_candidates else 12), ensure_ascii=False, indent=2))
