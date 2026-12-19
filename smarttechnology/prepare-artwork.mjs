@@ -75,14 +75,14 @@ export function nextArtwork(state, build=buildArtwork) {
   const source=products[candidate.id].source_observation;
   const specs=[];
   for(const row of source.specifications??[]) {
-   if(specs.some(s=>s.label===row.label) || /[,\n/+]/.test(row.value) || row.label.length>30 || row.value.length>30 || !/\d/.test(row.value) || (row.value.match(/\b\d+(?:\.\d+)?\s*(?:GB|TB|MB)\b/gi)??[]).length>1)continue;
+   if(/^(?:core[-‑ ]?\d+|\d+[-‑ ]?core)$/i.test(row.value) || specs.some(s=>s.label===row.label) || /[,\n/+]/.test(row.value) || row.label.length>30 || row.value.length>30 || !/\d/.test(row.value) || (row.value.match(/\b\d+(?:\.\d+)?\s*(?:GB|TB|MB)\b/gi)??[]).length>1)continue;
    specs.push(row);if(specs.length===2)break;
   }
   const headline=source.title.replaceAll(source.sku || '\0','').trim();
   if(specs.length!==2 || !headline || headline.length>60)continue;
   const parent=join(state,'source-checks/product-artwork',candidate.id);mkdirSync(parent,{recursive:true,mode:0o700});
   const key=randomUUID(),briefPath=join(parent,key+'-brief.json');
-  save(briefPath,{headline,subline:workflow.metricool_brand?.name || headline,specifications:specs,captions:{facebook:headline+'\nپەیوەندیمان پێوە بکەن.',instagram:headline+'\nپەیوەندیمان پێوە بکەن.'}});
+  save(briefPath,{headline,subline:workflow.metricool_brand?.identity || workflow.metricool_brand?.name || headline,specifications:specs,captions:{facebook:headline+'\nپەیوەندیمان پێوە بکەن.',instagram:headline+'\nپەیوەندیمان پێوە بکەن.'}});
   try{return build(state,candidate.id,briefPath,join(parent,key));}
   catch(error){errors.push({product_id:candidate.id,error:error.message});if(errors.length===3)break;}
  }

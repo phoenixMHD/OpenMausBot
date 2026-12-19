@@ -10,7 +10,7 @@ test('artwork preparation completes both unapproved drafts; review is explicit a
  try {
   const source=join(state,'source.png');writeFileSync(source,'source');
   const logo=join(state,'logo.png');writeFileSync(logo,'logo');const background=join(state,'background.png');writeFileSync(background,'background');
-  writeFileSync(join(state,'workflow.json'),JSON.stringify({approved_logo:logo,daily:{script:'/repo/daily_products.py',approved_backgrounds:[background]},pricing:{automation_rules:[{owner_approved:true,currency:'IQD',min_source_price:100000,markup_percent:20,delivery_included:true}]}}));
+  writeFileSync(join(state,'workflow.json'),JSON.stringify({approved_logo:logo,metricool_brand:{identity:'Fixture Store'},daily:{script:'/repo/daily_products.py',approved_backgrounds:[background]},pricing:{automation_rules:[{owner_approved:true,currency:'IQD',min_source_price:100000,markup_percent:20,delivery_included:true}]}}));
   writeFileSync(join(state,'products.json'),JSON.stringify({products:{p:{id:'p',source_observation:{title:'Product',availability:'in_stock',condition:'new',holds:[],selected_source_price:{amount:'200000',currency:'IQD'},local_image:source,sku:'PRIVATE-SKU',specifications:[{label:'RAM',value:'8 GB'},{label:'Storage',value:'256 GB'}]}}}}));
   writeFileSync(join(state,'daily-ledger.json'),JSON.stringify({intents:[]}));
   const brief=join(state,'brief.json');writeFileSync(brief,JSON.stringify({headline:'Product',subline:'Verified product',specifications:[{label:'RAM',value:'8 GB'},{label:'Storage',value:'256 GB'}],captions:{facebook:'Product. Contact us.',instagram:'Product. More details in DMs.'}}));
@@ -25,7 +25,9 @@ test('artwork preparation completes both unapproved drafts; review is explicit a
   assert.throws(()=>buildArtwork(state,'p',brief,join(state,'ambiguous'),services),/verified source rows/);
   writeFileSync(brief,JSON.stringify(original));
   const result=buildArtwork(state,'p',brief,join(state,'artwork'),services);
+  const productFile=join(state,'products.json');const productData=JSON.parse(readFileSync(productFile));productData.products.p.source_observation.specifications.unshift({label:'Processor',value:'core-18'});writeFileSync(productFile,JSON.stringify(productData));
   const automatic=nextArtwork(state,(...args)=>buildArtwork(...args,services));
+  const autoPlan=JSON.parse(readFileSync(automatic.paths.plan));assert.equal(autoPlan.subline,'Fixture Store');assert.ok(autoPlan.specifications.every(s=>s.value!=='core-18'));
   assert.equal(automatic.packages.length,2);assert.equal(automatic.product_id,'p');
   const corrected=correctArtwork(state,result.bundle_path,(...args)=>buildArtwork(...args,services));
   assert.equal(corrected.isolation,'vision_refined');assert.equal(corrected.packages[0].media_review.passed,false);
