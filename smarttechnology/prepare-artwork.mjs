@@ -93,7 +93,8 @@ export function approveArtwork(state,bundlePath,review) {
   throw new Error('Failed visual review saved as an item hold; select the next candidate.');
  }
  const packages=bundle.packages.map(p=>({...p,review_evidence:evidence,media_review:{...p.media_review,passed:true}}));
- const result={observed_at:new Date().toISOString(),packages,holds:[]};
+ const holds=(existsSync(preparedPath)?read(preparedPath).holds??[]:[]).filter(h=>h.product_id!==bundle.product_id);
+ const result={observed_at:new Date().toISOString(),packages,holds};
  save(join(dirname(bundlePath),'accepted-packages.json'),result);
  mkdirSync(join(state,'source-checks'),{recursive:true,mode:0o700});save(join(state,'source-checks/prepared-feed-packages.json'),result);return result;
 }

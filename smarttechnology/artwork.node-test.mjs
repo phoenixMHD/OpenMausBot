@@ -32,7 +32,9 @@ test('artwork preparation completes both unapproved drafts; review is explicit a
   const review={source_matches:true,background_removed:true,edges_clean:true,copy_and_price_correct:true,observations:'Compared source, cutout and final artwork; no white panel or halo.',hashes:result.hashes};
   assert.throws(()=>approveArtwork(state,result.bundle_path,{...review,edges_clean:false}),/visual review/);
   assert.throws(()=>nextArtwork(state,(...args)=>buildArtwork(...args,services)),/No candidate/);
+  const savedPath=join(state,'source-checks/prepared-feed-packages.json');const saved=JSON.parse(readFileSync(savedPath));saved.holds.push({product_id:'other',reason:'keep unrelated review hold'});writeFileSync(savedPath,JSON.stringify(saved));
   const accepted=approveArtwork(state,result.bundle_path,review);
+  assert.deepEqual(accepted.holds,[{product_id:'other',reason:'keep unrelated review hold'}]);
   assert.ok(accepted.packages.every(p=>p.media_review.passed));
   writeFileSync(join(state,'daily-ledger.json'),JSON.stringify({intents:[{product_id:'p',network:'facebook',status:'published'},{product_id:'p',network:'instagram',status:'uncertain'}]}));
   assert.throws(()=>buildArtwork(state,'p',brief,join(state,'repost'),services),/never prepare a repost/);
