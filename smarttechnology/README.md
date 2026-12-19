@@ -632,3 +632,11 @@ ArrowUp/ArrowDown followed by Tab retained changes independently for both
 networks in a cancelled empty-composer test on 19 December. Publisher guidance
 uses that verified method and still requires a fresh quote, correct future
 slot, durable reservation and independent native read-back.
+
+Native daily slots can recover missed work using daily.max_products_per_slot
+(default 1; current owner-authorized operation uses 3). The native plan spreads
+the remaining distinct-product target over the remaining 09:20–18:20 Baghdad
+slots and returns product_pairs_this_slot. Readiness holds return zero. Saman
+processes that many pairs sequentially, checking each receipt, stopping for holds
+or the 25-minute active-work budget. Each network reservation still independently
+enforces the ten-per-day target and all historical duplicate/source/media gates.

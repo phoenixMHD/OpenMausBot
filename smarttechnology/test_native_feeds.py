@@ -45,6 +45,23 @@ class NativeFeedTests(unittest.TestCase):
             'scheduled_at':'2026-12-17T12:25:00+03:00','media_path':str(self.image),
             'media_review':{'passed':True,'sha256':daily.sha256(self.image),'render_receipt':self.render_receipt()},
             'source_fingerprint':daily.source_fingerprint(obs),'sale_price':daily.sale_price(obs,self.workflow)}
+    def test_catch_up_batch_is_bounded_and_does_not_change_daily_capacity(self):
+        self.workflow['daily']['max_products_per_slot']=3
+        self.save()
+        late=NOW.replace(hour=13)  # 16:00 Baghdad; three slots including this one remain.
+        self.snapshot['observed_at']=late.isoformat()
+        native.save_snapshot(self.state,self.snapshot,late)
+        plan=native.plan(self.state,late)
+        self.assertEqual(plan['product_pairs_this_slot'],3)
+        self.assertEqual(plan['remaining_by_network'],{'facebook':10,'instagram':10})
+        ledger=daily.read_ledger(self.state)
+        ledger['intents'] += [{'id':str(i),'network':n,'product_id':str(i),'status':'scheduled','scheduled_at':late.isoformat()} for n in ['facebook','instagram'] for i in range(9)]
+        daily.atomic_json(self.state/'daily-ledger.json',ledger)
+        self.assertEqual(native.plan(self.state,late)['product_pairs_this_slot'],1)
+        self.snapshot['observed_at']='2000-01-01T00:00:00+00:00'
+        daily.atomic_json(self.state/'meta-publishing.json',self.snapshot)
+        self.assertEqual(native.plan(self.state,late)['product_pairs_this_slot'],0)
+
     def test_old_opaque_artwork_approval_is_rejected_without_reserving(self):
         package = self.package()
         package['media_review'].pop('render_receipt', None)
