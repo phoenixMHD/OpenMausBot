@@ -106,7 +106,7 @@ class NativeRepurposeTests(unittest.TestCase):
         self.assertEqual(result['status'], 'published')
         self.assertEqual(result['native_url'], receipt['native_url'])
 
-    def test_instagram_story_accepts_exact_meta_publication_record_only(self):
+    def test_stories_accept_exact_meta_publication_records_only(self):
         url = ('https://business.facebook.com/latest/insights/object_insights/'
                '?asset_id=123&business_id=456&content_id=789&nav_ref=story')
         self.assertTrue(native.native_url(url, 'instagram', 'story'))
@@ -118,7 +118,7 @@ class NativeRepurposeTests(unittest.TestCase):
             with self.subTest(url=bad):
                 self.assertFalse(native.native_url(bad, 'instagram', 'story'))
         self.assertFalse(native.native_url(url, 'instagram'))
-        self.assertFalse(native.native_url(url, 'facebook', 'story'))
+        self.assertTrue(native.native_url(url, 'facebook', 'story'))
         self.assertFalse(native.native_url(url, 'facebook', 'marketplace'))
 
     def test_meta_story_reconciliation_preserves_history_and_evidence_checks(self):

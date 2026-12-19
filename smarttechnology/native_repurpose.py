@@ -19,7 +19,7 @@ def native_url(url, network, format=None):
     host = (parsed.hostname or '').removeprefix('www.')
     if parsed.scheme != 'https' or parsed.username or parsed.password or parsed.fragment:
         return False
-    if network == 'instagram' and format == 'story' and parsed.netloc == 'business.facebook.com':
+    if network in {'facebook', 'instagram'} and format == 'story' and parsed.netloc == 'business.facebook.com':
         query = parse_qs(parsed.query, keep_blank_values=True)
         required = {'asset_id', 'business_id', 'content_id'}
         return (parsed.path == '/latest/insights/object_insights/'
