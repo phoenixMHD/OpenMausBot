@@ -56,7 +56,7 @@ test('white-matte JPEG edges gain coverage alpha without erasing interiors or ac
   const folder = mkdtempSync(join(tmpdir(), 'saman-matte-'));
   try {
     const source = join(folder, 'source.png');
-    writeFileSync(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFAAAAA8CAIAAAB+RarbAAAA5UlEQVR4nO3aO04DMRgA4cloWwqUpaam5iQ5DifgODkJdWpqElFwgFDQUCEIUqzN5Gssy7Js65dfslfH45ESiZm+kv1+D8zzzAIdDofv2fV6/asIz8sc7V+ZGi3BOSwxq+u2dOEkRmIkRmIkRpqXh9M8bJ4YYbd9HhDht/cPFkhiJEZiJpZvc//4Q+n29SUdYYmRGImZRh2PRp3SJEZiJEZiprO1NGqVqkdYYiRGYiRGYiRGYiRGYiRGYiTGk2ve3d5Qux7u/vGKN4rESIzESMzq+vXwwkmMxEiMxEiMxEiMoztwbp+4yx7xnun0vQAAAABJRU5ErkJggg==', 'base64'));
+    writeFileSync(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFAAAAA8CAIAAAB+RarbAAAA7ElEQVR4nO3bPU7DMBxA8ZenrAyoYWZm5iQ9DifgOD0Jc2dmWjFwgDKwMCEoUqP05bdYlmXF1l/+UuzhdDpRIjHjV3I4HIBpmlig4/H4PbvZbH4V4WmZvf0rU70lOIYlZliXpSsnMRIjMRIjMdI8PJznYfvEHPa75xki/Pb+wQJJjMRIzMjybe8ffyjdvb6kIywxEiMx41zbo7l2aRIjMRIjMePFvjTXLFWPsMRIjMRIjMRIjMRIjMRIjMRIjGfXvLu9oXY83P/jL95cJEZiJEZihvXq4ZWT8hOAwmVxiZEYiRnWZenKOXcDLu0T2Yck71kPQIsAAAAASUVORK5CYII=', 'base64'));
     const result = prepareProductImage(source, source, join(folder, 'scene.png'), source);
     const probe = join(folder, 'probe.swift');
     writeFileSync(probe, `import AppKit

@@ -126,7 +126,7 @@ func whiteCatalogueCutout(_ source: CGImage, protecting foreground: CGImage? = n
                     }
                 }
             }
-            if pale && component.count <= 4 {
+            if pale && component.count <= 16 {
                 for index in component { for channel in 0..<4 { data[index * 4 + channel] = 0 } }
             }
         }

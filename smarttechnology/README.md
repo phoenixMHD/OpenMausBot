@@ -698,3 +698,8 @@ The qualified preparation queue prefers previously accepted artwork first,
 then the most recently observed eligible products. Held/used products stay
 excluded. This avoids exhausting old catalogue order before newly collected
 in-stock products get their first artwork attempt.
+
+White-matte cleanup removes only disconnected near-white components of at most
+16 source pixels. The image regression retains the separate 25-pixel pale
+accessory, coloured accessories, enclosed white details and complete product
+interiors. Actual source/cutout/poster review remains mandatory.
