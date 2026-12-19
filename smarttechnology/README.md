@@ -634,12 +634,16 @@ uses that verified method and still requires a fresh quote, correct future
 slot, durable reservation and independent native read-back.
 
 Native daily slots can recover missed work using daily.max_products_per_slot
-(default 1; current owner-authorized operation uses 3). The native plan spreads
+(default 1; current ten-product operation allows up to the daily target, 10). The native plan spreads
 the remaining distinct-product target over the remaining 09:20–18:20 Baghdad
 slots and returns product_pairs_this_slot. Readiness holds return zero. Saman
 processes that many pairs sequentially, checking each receipt, stopping for holds
 or the 25-minute active-work budget. Each network reservation still independently
 enforces the ten-per-day target and all historical duplicate/source/media gates.
+For the existing workflow.json configuration, set daily.max_products_per_slot
+to new_products_per_day under the existing state lock and atomic JSON writer.
+This raises only the catch-up ceiling; it does not guarantee stock, approved
+artwork or completion within the unchanged 25-minute active-work budget.
 
 A complete hash-matched visual review with any failed quality flag is saved
 as an item-specific hold by the artwork helper before approval is refused.
