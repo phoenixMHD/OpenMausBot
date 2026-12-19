@@ -677,6 +677,10 @@ goal of successfully scheduled/published pairs.
 Native image tools compile to unique temporary files and enter the shared cache
 only after successful compilation, so concurrent cold starts cannot read or
 overwrite a partly built executable.
+Approving one product preserves other waiting reviewed products and removes
+already-reserved feed pairs from that queue. Saman reuses a reviewed waiting
+pair only after its fresh quote matches the saved source fingerprint and price;
+the publisher still reserves each network separately and never repeats an intent.
 
 A stale native snapshot returns zero publishing pairs but does not prevent
 local preparation: preparation_product_pairs_this_slot supplies that separate

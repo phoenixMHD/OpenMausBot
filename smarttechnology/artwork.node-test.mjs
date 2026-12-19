@@ -48,8 +48,11 @@ test('artwork preparation completes both unapproved drafts; review is explicit a
   const review={source_matches:true,background_removed:true,edges_clean:true,copy_and_price_correct:true,observations:'Compared source, cutout and final artwork; no white panel or halo.',hashes:result.hashes};
   assert.throws(()=>approveArtwork(state,result.bundle_path,{...review,edges_clean:false}),/visual review/);
   assert.throws(()=>nextArtwork(state,(...args)=>buildArtwork(...args,services)),/No candidate/);
-  const savedPath=join(state,'source-checks/prepared-feed-packages.json');const saved=JSON.parse(readFileSync(savedPath));saved.holds.push({product_id:'other',reason:'keep unrelated review hold'});writeFileSync(savedPath,JSON.stringify(saved));
+  const savedPath=join(state,'source-checks/prepared-feed-packages.json');const saved=JSON.parse(readFileSync(savedPath));saved.holds.push({product_id:'other',reason:'keep unrelated review hold'});saved.packages.push({...result.packages[0],product_id:'other-ready',media_review:{...result.packages[0].media_review,passed:true}});writeFileSync(savedPath,JSON.stringify(saved));
+  saved.packages.push({...saved.packages[0],product_id:'other-uncertain'});writeFileSync(savedPath,JSON.stringify(saved));writeFileSync(join(state,'daily-ledger.json'),JSON.stringify({intents:[{product_id:'other-uncertain',network:'facebook',status:'uncertain'}]}));
   const accepted=approveArtwork(state,result.bundle_path,review);
+  assert.ok(accepted.packages.some(p=>p.product_id==='other-ready'),'approving another product must preserve the existing reviewed queue');
+  assert.ok(!accepted.packages.some(p=>p.product_id==='other-uncertain'),'an uncertain intent must never re-enter the ready queue');
   assert.deepEqual(accepted.holds,[{product_id:'other',reason:'keep unrelated review hold'}]);
   assert.ok(accepted.packages.every(p=>p.media_review.passed));
   writeFileSync(join(state,'daily-ledger.json'),JSON.stringify({intents:[{product_id:'p',network:'facebook',status:'published'},{product_id:'p',network:'instagram',status:'uncertain'}]}));
