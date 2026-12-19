@@ -30,6 +30,8 @@ test('artwork preparation completes both unapproved drafts; review is explicit a
   assert.equal(result.packages.length,2);assert.ok(result.packages.every(p=>p.media_review.passed===false));
   assert.throws(()=>approveArtwork(state,result.bundle_path,{}),/visual review/);
   const review={source_matches:true,background_removed:true,edges_clean:true,copy_and_price_correct:true,observations:'Compared source, cutout and final artwork; no white panel or halo.',hashes:result.hashes};
+  assert.throws(()=>approveArtwork(state,result.bundle_path,{...review,edges_clean:false}),/visual review/);
+  assert.throws(()=>nextArtwork(state,(...args)=>buildArtwork(...args,services)),/No candidate/);
   const accepted=approveArtwork(state,result.bundle_path,review);
   assert.ok(accepted.packages.every(p=>p.media_review.passed));
   writeFileSync(join(state,'daily-ledger.json'),JSON.stringify({intents:[{product_id:'p',network:'facebook',status:'published'},{product_id:'p',network:'instagram',status:'uncertain'}]}));

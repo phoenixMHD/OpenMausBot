@@ -640,3 +640,8 @@ slots and returns product_pairs_this_slot. Readiness holds return zero. Saman
 processes that many pairs sequentially, checking each receipt, stopping for holds
 or the 25-minute active-work budget. Each network reservation still independently
 enforces the ten-per-day target and all historical duplicate/source/media gates.
+
+A complete hash-matched visual review with any failed quality flag is saved
+as an item-specific hold by the artwork helper before approval is refused.
+The next selector skips that product instead of repeatedly rendering the same
+rejected cutout. Other products' saved packages and holds remain intact.

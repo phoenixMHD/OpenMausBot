@@ -82,9 +82,16 @@ export function nextArtwork(state, build=buildArtwork) {
 
 export function approveArtwork(state,bundlePath,review) {
  state=realpathSync(state);bundlePath=privateFile(state,bundlePath);const bundle=read(bundlePath);
- if(!['source_matches','background_removed','edges_clean','copy_and_price_correct'].every(k=>review[k]===true) || typeof review.observations!=='string' || review.observations.trim().length<20 || JSON.stringify(review.hashes)!==JSON.stringify(bundle.hashes))throw new Error('Actual source/cutout/poster visual review with matching hashes is required.');
+ if(!['source_matches','background_removed','edges_clean','copy_and_price_correct'].every(k=>typeof review[k]==='boolean') || typeof review.observations!=='string' || review.observations.trim().length<20 || JSON.stringify(review.hashes)!==JSON.stringify(bundle.hashes))throw new Error('Actual source/cutout/poster visual review with matching hashes is required.');
  for(const [key,path] of Object.entries(bundle.paths))if(hash(privateFile(state,path))!==bundle.hashes[key])throw new Error('Reviewed artwork or source changed.');
  const evidence=join(dirname(bundlePath),'visual-review.json');save(evidence,{...review,observed_at:new Date().toISOString(),product_id:bundle.product_id,paths:bundle.paths});
+ const preparedPath=join(state,'source-checks/prepared-feed-packages.json');
+ if(!['source_matches','background_removed','edges_clean','copy_and_price_correct'].every(k=>review[k]===true)) {
+  const prior=existsSync(preparedPath)?read(preparedPath):{packages:[],holds:[]};
+  const hold={product_id:bundle.product_id,reason:review.observations,visual_review:evidence,hashes:bundle.hashes};
+  save(preparedPath,{...prior,observed_at:new Date().toISOString(),packages:(prior.packages??[]).filter(p=>p.product_id!==bundle.product_id),holds:[...(prior.holds??[]).filter(h=>h.product_id!==bundle.product_id),hold]});
+  throw new Error('Failed visual review saved as an item hold; select the next candidate.');
+ }
  const packages=bundle.packages.map(p=>({...p,review_evidence:evidence,media_review:{...p.media_review,passed:true}}));
  const result={observed_at:new Date().toISOString(),packages,holds:[]};
  save(join(dirname(bundlePath),'accepted-packages.json'),result);
