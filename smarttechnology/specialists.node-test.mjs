@@ -90,10 +90,17 @@ test('specialist setup preserves the saved session, business rules, other staff 
     assert.match(scans.find(row=>row.botId===saman.id).prompt,/Narin/);
     assert.ok((await api('routines')).routines.every(row=>!row.enabled));
     const accepted=JSON.parse(readFileSync(join(folder,'workflow.json')));
+    accepted.daily.provider='meta';
     accepted.specialists.acceptance={passed:true,evidence_path:join(folder,'fixture-acceptance.json'),workers:one.workers,model:chief.modelSelection,browser_profile:chief.browserProfile};
+    writeFileSync(join(folder,'workflow.json'),JSON.stringify(accepted));
+    await assert.rejects(configureSpecialists(fixture.info.url,folder,{activate:true,inboxMode:'several'}),/pilots/);
+    accepted.daily.meta={channel_pilots:Object.fromEntries(['facebook','instagram'].map(network=>[network,{passed:true,intent_id:'fixture-'+network}]))};
     writeFileSync(join(folder,'workflow.json'),JSON.stringify(accepted));
     const active=await configureSpecialists(fixture.info.url,folder,{activate:true,inboxMode:'several'});
     assert.equal(active.workers.customer_care,one.workers.customer_care);
+    const lateSchedules=(await api('routines')).routines;
+    assert.equal(lateSchedules.find(row=>row.botId===saman.id).schedule.expression,'20 9-23 * * *');
+    assert.equal(lateSchedules.find(row=>row.botId===one.workers.customer_care).schedule.expression,'0 14,19 * * *');
     assert.ok((await api('routines')).routines.every(row=>row.enabled));
     assert.equal((await api('routines')).routines.length,2);
     await api('bots/'+one.workers.customer_care,{section:'Another team'},'PATCH');
@@ -125,6 +132,7 @@ test('native slots keep bounded sequential pairs, independent inbox and strict s
   assert.match(prompt,/Held or attempted products never count toward that goal/);
   assert.match(prompt,/without redrawing when an exact fresh quote matches/);
   assert.match(prompt,/due scheduled and uncertain Meta intents/);
+  assert.match(prompt,/When preparation_product_pairs_this_slot is zero, save a compact completion report and exit without discovery, rendering or browser work/);
   assert.match(prompt,/PRIORITY: inspect .*source-checks\/prepared-feed-packages.json/);
   assert.match(prompt,/Do not run next, build or correct while a matching reviewed pair is waiting/);
   const leadSkill=readFileSync(new URL('./team-lead/SKILL.md',import.meta.url),'utf8');

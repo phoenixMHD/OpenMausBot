@@ -635,8 +635,11 @@ slot, durable reservation and independent native read-back.
 
 Native daily slots can recover missed work using daily.max_products_per_slot
 (default 1; current ten-product operation allows up to the daily target, 10). The native plan spreads
-the remaining distinct-product target over the remaining 09:20–18:20 Baghdad
-slots and returns product_pairs_this_slot. Readiness holds return zero. Saman
+the remaining distinct-product target over daytime slots and returns
+product_pairs_this_slot. The same routine runs hourly at :20 from 09:20 through
+23:20 Baghdad, allowing later catch-up after a busy browser, preparation hold
+or time budget. Readiness holds return zero. At a completed daily target, the
+routine exits before discovery, rendering or browser work. Saman
 processes that many pairs sequentially, checking each receipt, stopping for holds
 or the 25-minute active-work budget. Each network reservation still independently
 enforces the ten-per-day target and all historical duplicate/source/media gates.
