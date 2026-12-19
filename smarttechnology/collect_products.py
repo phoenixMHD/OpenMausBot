@@ -71,6 +71,7 @@ class ProductHTML(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.meta, self.links, self.stack = {}, [], []
         self.title, self.sku, self.display_prices, self.specifications = "", "", [], []
+        self.gallery, self.variant_photos, self.variant_skus = [], {}, {}
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -81,6 +82,10 @@ class ProductHTML(HTMLParser):
             )
         if tag == "a" and attrs.get("href"):
             self.links.append(attrs["href"])
+        if tag == 'img' and any('jibal-product-gallery__image' in node['attrs'].get('class','').split() for node in self.stack):
+            self.gallery.append(attrs.get('src',''))
+        if tag == 'input' and attrs.get('data-enity-photo-id') and attrs.get('data-matrix-entity-id'):
+            self.variant_photos[attrs['data-matrix-entity-id']] = attrs['data-enity-photo-id']
         if tag not in {
             "meta",
             "img",
@@ -124,6 +129,8 @@ class ProductHTML(HTMLParser):
             self.title = text
         if "sku" in classes and attrs.get("data-entity-id") == "main":
             self.sku = text
+        elif 'sku' in classes and attrs.get('data-entity-id'):
+            self.variant_skus[attrs['data-entity-id']] = text
         if (
             tag == "span"
             and "amount" in classes
@@ -195,7 +202,31 @@ def parse_product(html, url):
         if availability == "بەردەستە" or schema_stock.endswith("/InStock")
         else "unknown"
     )
-    image = meta.get("og:image")
+    gallery = []
+    selected_photos = {parser.variant_photos[key] for key, sku in parser.variant_skus.items()
+                       if sku == parser.sku and key in parser.variant_photos}
+    canonical = re.search(r'/media/(\d+)/',meta.get('og:image',''))
+    for candidate in parser.gallery:
+        try:
+            candidate = checked_url(candidate)
+        except ValueError:
+            continue
+        match = re.fullmatch(r'/media/(\d+)/conversions/([^/]+)-slider\.(jpg|png|webp)',urlsplit(candidate).path)
+        if not match:
+            continue
+        if selected_photos:
+            if len(selected_photos) != 1 or match[1] not in selected_photos:
+                continue
+        elif parser.variant_photos and (not canonical or match[1] != canonical[1]):
+            continue
+        gallery.append((candidate,match))
+    image_candidates = []
+    if gallery:
+        slider,match = gallery[0]
+        image_candidates = [f'https://www.jibalzone.com/media/{match[1]}/{match[2]}.{match[3]}',slider]
+    image = image_candidates[0] if image_candidates else None
+    if not parser.gallery:
+        image = meta.get('og:image')
     if image:
         try:
             image = checked_url(image)
@@ -226,6 +257,7 @@ def parse_product(html, url):
         "availability": availability,
         "prices": prices,
         "image_url": image,
+        "image_candidates": image_candidates or ([image] if image else []),
         "holds": holds,
         "sellable": False,
     }
@@ -377,49 +409,39 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
                 }
                 previous_image = known.get(url, {})
                 image_path = Path(previous_image.get("local_image", ""))
-                reusable = (observation["image_url"] and observation["image_url"] == previous_image.get("image_url")
+                reusable = (previous_image.get("image_url") in observation['image_candidates']
                             and image_path.is_file() and image_path.resolve().is_relative_to((state / "source-images").resolve())
                             and 0 <= time.time() - image_path.stat().st_mtime <= 86400
                             and image_path.stat().st_size <= 20 * 1024 * 1024
                             and image_path.stem == hashlib.sha256(image_path.read_bytes()).hexdigest())
                 if reusable:
                     observation["local_image"] = str(image_path)
+                    observation['image_url'] = previous_image['image_url']
                     observation["image_verification"] = "unchanged_source_url_and_verified_private_sha256_within_24h"
                 elif observation["image_url"]:
-                    try:
-                        data, mime = page(observation["image_url"])
-                        extensions = {
-                            "image/jpeg": ".jpg",
-                            "image/png": ".png",
-                            "image/webp": ".webp",
-                        }
-                        if mime not in extensions or not (
-                            data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n"))
-                            or data.startswith(b"RIFF")
-                            and data[8:12] == b"WEBP"
-                        ):
-                            raise ValueError(
-                                "Source image is not a supported image file"
-                            )
-                        directory = state / "source-images"
-                        directory.mkdir(exist_ok=True, mode=0o700)
-                        image = directory / (
-                            hashlib.sha256(data).hexdigest() + extensions[mime]
-                        )
-                        if not image.exists() or hashlib.sha256(image.read_bytes()).hexdigest() != image.stem:
-                            image.write_bytes(data)
-                            image.chmod(0o600)
-                        image.touch()
-                        observation["local_image"] = str(image)
-                    except (OSError, ValueError) as error:
+                    for image_url in observation['image_candidates']:
+                        try:
+                            data, mime = page(image_url)
+                            extensions = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+                            if mime not in extensions or not (
+                                data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n"))
+                                or data.startswith(b"RIFF") and data[8:12] == b"WEBP"
+                            ):
+                                raise ValueError("Source image is not a supported image file")
+                            directory = state / "source-images"
+                            directory.mkdir(exist_ok=True, mode=0o700)
+                            image = directory / (hashlib.sha256(data).hexdigest() + extensions[mime])
+                            if not image.exists() or hashlib.sha256(image.read_bytes()).hexdigest() != image.stem:
+                                image.write_bytes(data)
+                                image.chmod(0o600)
+                            image.touch()
+                            observation['image_url'] = image_url
+                            observation["local_image"] = str(image)
+                            break
+                        except (OSError, ValueError) as error:
+                            errors.append({"url": image_url, "error_type": type(error).__name__, "error": str(error)[:300]})
+                    if not observation.get('local_image'):
                         observation["holds"].append("source_image_unavailable")
-                        errors.append(
-                            {
-                                "url": observation["image_url"],
-                                "error_type": type(error).__name__,
-                                "error": str(error)[:300],
-                            }
-                        )
                 select_source_price(observation, policy)
                 key = hashlib.sha256(
                     ("jibalzone:" + (observation["sku"] or url)).encode()

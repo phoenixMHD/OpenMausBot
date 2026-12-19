@@ -1,20 +1,23 @@
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { readFileSync, statSync, mkdirSync, existsSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync, statSync, mkdirSync, existsSync, renameSync, rmSync } from 'node:fs';
 import { extname, resolve, join } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export function nativeMediaTool(filename) {
+export function nativeMediaTool(filename, cache = join(homedir(), 'Library/Caches/SmartTechnology')) {
   if (process.platform !== 'darwin') throw new Error('Native media rendering requires macOS.');
   const source = fileURLToPath(new URL(filename, import.meta.url));
   const key = createHash('sha256').update(readFileSync(source)).digest('hex').slice(0, 16);
-  const cache = join(homedir(), 'Library/Caches/SmartTechnology');
   mkdirSync(cache, { recursive: true, mode: 0o700 });
   const executable = join(cache, `product-image-${key}`);
   if (!existsSync(executable)) {
-    const compiled = spawnSync('swiftc', ['-O', source, '-o', executable], { encoding: 'utf8', timeout: 120000 });
-    if (compiled.error || compiled.status !== 0) throw new Error(`Local media compilation failed: ${compiled.error?.message ?? compiled.stderr.slice(-1800)}`);
+    const temporary = executable+'.'+randomUUID();
+    try {
+      const compiled = spawnSync('swiftc', ['-O', source, '-o', temporary], { encoding: 'utf8', timeout: 120000 });
+      if (compiled.error || compiled.status !== 0) throw new Error(`Local media compilation failed: ${compiled.error?.message ?? compiled.stderr.slice(-1800)}`);
+      renameSync(temporary,executable);
+    } finally {rmSync(temporary,{force:true});}
   }
   return executable;
 }

@@ -22,9 +22,44 @@ PRODUCT = """<html><head><meta property="og:title" content="Example Laptop / 16"
 <p class="price" data-entity-id="other"><span>ع.د 9,999</span></p></body></html>"""
 URL = "https://www.jibalzone.com/ku/product/example"
 COLLECTION = "https://www.jibalzone.com/ku/collection/laptops-computers"
+GALLERY = '''<div class="jibal-product-gallery__image"><img src="https://www.jibalzone.com/media/10/conversions/gold-slider.jpg"></div>
+<div class="jibal-product-gallery__image"><img src="https://www.jibalzone.com/media/11/conversions/black-slider.jpg"></div>
+<input data-enity-photo-id="10" data-matrix-entity-id="a">
+<input data-enity-photo-id="11" data-matrix-entity-id="b">
+<span class="sku" data-entity-id="a">OTHER-VARIANT</span><span class="sku" data-entity-id="b">EX-16</span>
+<img src="https://www.jibalzone.com/media/99/conversions/unrelated-slider.jpg">'''
 
 
 class CollectorTests(unittest.TestCase):
+    def test_original_gallery_photo_matches_the_selected_sku(self):
+        row=collector.parse_product(PRODUCT+GALLERY,URL)
+        self.assertEqual(row['image_url'],'https://www.jibalzone.com/media/11/black.jpg')
+        self.assertEqual(row['image_candidates'],['https://www.jibalzone.com/media/11/black.jpg','https://www.jibalzone.com/media/11/conversions/black-slider.jpg'])
+        ambiguous=collector.parse_product(PRODUCT+GALLERY.replace('OTHER-VARIANT</span>','EX-16</span>'),URL)
+        self.assertIn('missing_image',ambiguous['holds'])
+        parent=collector.parse_product((PRODUCT+GALLERY).replace('EX-16','PARENT',1).replace('/media/example.jpg','/media/10/conversions/gold-og_image.jpg'),URL)
+        self.assertEqual(parent['image_url'],'https://www.jibalzone.com/media/10/gold.jpg')
+
+    def test_missing_original_falls_back_to_the_same_gallery_photo_and_caches_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state=Path(folder);calls=[]
+            (state/'workflow.json').write_text(json.dumps({'supplier_sources':[{'url':COLLECTION}]}))
+            def fetch(url):
+                calls.append(url)
+                if url.endswith('robots.txt'):return b'User-agent: *\nAllow: /','text/plain'
+                if url==COLLECTION:return f'<a href="{URL}">Product</a>'.encode(),'text/html'
+                if url==URL:return (PRODUCT+GALLERY).encode(),'text/html'
+                if url.endswith('/black.jpg'):raise OSError('original unavailable')
+                if url.endswith('/black-slider.jpg'):return b'\xff\xd8\xffgallery','image/jpeg'
+                raise AssertionError('Unrelated or wrong-variant image requested: '+url)
+            self.assertEqual(collector.collect(state,1,fetch=fetch)['observed_products'],1)
+            row=next(iter(json.loads((state/'products.json').read_text())['products'].values()))['source_observation']
+            self.assertTrue(row['image_url'].endswith('/black-slider.jpg'))
+            self.assertNotIn('source_image_unavailable',row['holds'])
+            collector.collect(state,1,fetch=fetch,refresh_url=URL)
+            self.assertEqual(sum(u.endswith('/black.jpg') for u in calls),1)
+            self.assertEqual(sum(u.endswith('/black-slider.jpg') for u in calls),1)
+
     def test_slow_stream_stops_at_total_read_budget(self):
         response = io.BytesIO(b'x' * 100000)
         response.read1 = response.read

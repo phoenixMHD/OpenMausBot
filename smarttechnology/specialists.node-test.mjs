@@ -121,4 +121,5 @@ test('native slots keep bounded sequential pairs, independent inbox and strict s
   assert.match(prompt,/never repost an old product/);assert.match(prompt,/no ordinary routine may consume a pilot/);
   assert.match(prompt,/An item-specific source\/media hold does not end the slot/);
   assert.match(prompt,/account-wide native blocker/);
+  assert.match(prompt,/Held or attempted products never count toward that goal/);
 });

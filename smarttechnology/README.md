@@ -647,8 +647,9 @@ The next selector skips that product instead of repeatedly rendering the same
 rejected cutout. Other products' saved packages and holds remain intact.
 
 For a failed cutout, `node prepare-artwork.mjs correct STATE BUNDLE.json`
-allows one local macOS Vision foreground-mask correction with alpha-edge
-refinement. It saves a separate brief and unapproved bundle; source/price and
+allows one local macOS Vision foreground-mask correction. For white catalogue
+photos, the mask protects pale product surfaces during background removal;
+other scenes use alpha-edge refinement. It saves a separate brief and unapproved bundle; source/price and
 all visual, transparency/hash and publication checks remain mandatory. It
 never reinstates an opaque supplier background or permits a second correction.
 
@@ -660,6 +661,22 @@ down the catalogue. Its bounded source attempts and daily write limits remain.
 Automatic briefs use the approved Sorani labels ڕام and بۆشایی هەڵگرتن for
 RAM and storage. The original supplier label stays in source_label; values
 must still match the fresh source exactly and visual review remains required.
+
+Supplier images come from the product gallery. If the main SKU matches a
+specific variant, its photo mapping takes precedence over the social preview;
+generic parent SKUs retain the canonical gallery photo. Ambiguous mappings are
+held. The original JPEG is attempted before its listed gallery conversion, with
+the same host, robots, MIME, size and private-cache checks on both requests.
+Detached near-white components of at most four source pixels are removed during
+white-background isolation; connected product pixels and accessories remain.
+The artwork helper also measures cutout dimensions against the poster's product
+area. Sources needing more than 1.5x enlargement are saved as resolution holds,
+not approved or repeatedly offered for review. Use a sharper same-product photo
+or another eligible product; attempted/held products do not satisfy the daily
+goal of successfully scheduled/published pairs.
+Native image tools compile to unique temporary files and enter the shared cache
+only after successful compilation, so concurrent cold starts cannot read or
+overwrite a partly built executable.
 
 A stale native snapshot returns zero publishing pairs but does not prevent
 local preparation: preparation_product_pairs_this_slot supplies that separate

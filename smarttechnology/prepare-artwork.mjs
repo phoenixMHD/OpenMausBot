@@ -42,6 +42,12 @@ export function buildArtwork(state,id,briefPath,output,services={quote:freshQuot
  mkdirSync(output,{mode:0o700});
  const planPath=join(output,'plan.json');save(planPath,plan);save(join(output,'quote.json'),quote);
  const isolation=services.prepare(source,logo,join(output,'scene.png'),background,brief.isolation??'auto');save(join(output,'isolation.json'),isolation);
+ if(!Number.isFinite(isolation.cutout_width) || !Number.isFinite(isolation.cutout_height) || isolation.cutout_width<=0 || isolation.cutout_height<=0)throw new Error('Product isolation must report its actual cutout dimensions.');
+ const enlargement=Math.min(940/isolation.cutout_width,460/isolation.cutout_height);
+ if(enlargement>1.5) {
+  const error=new Error(`Source product is too small for the poster (${isolation.cutout_width}x${isolation.cutout_height}; ${enlargement.toFixed(2)}x enlargement). Use a sharper supplier photo.`);
+  error.code='insufficient_source_resolution';error.evidence_path=join(output,'isolation.json');throw error;
+ }
  const poster=join(output,'poster.png'),render=services.render(background,isolation.cutout,logo,planPath,poster);save(join(output,'render.json'),render);
  const paths={source,cutout:isolation.cutout,poster,plan:planPath,background,logo};
  const hashes=Object.fromEntries(Object.entries(paths).map(([k,p])=>[k,hash(p)]));
@@ -85,7 +91,14 @@ export function nextArtwork(state, build=buildArtwork) {
   const key=randomUUID(),briefPath=join(parent,key+'-brief.json');
   save(briefPath,{headline,subline:workflow.metricool_brand?.identity || workflow.metricool_brand?.name || headline,specifications:specs,captions:{facebook:headline+'\nپەیوەندیمان پێوە بکەن.',instagram:headline+'\nپەیوەندیمان پێوە بکەن.'}});
   try{return build(state,candidate.id,briefPath,join(parent,key));}
-  catch(error){errors.push({product_id:candidate.id,error:error.message});if(errors.length===3)break;}
+  catch(error){
+   errors.push({product_id:candidate.id,error:error.message});
+   if(error.code==='insufficient_source_resolution') {
+    const prior=existsSync(prepared)?read(prepared):{packages:[],holds:[]};
+    save(prepared,{...prior,observed_at:new Date().toISOString(),holds:[...(prior.holds??[]).filter(h=>h.product_id!==candidate.id),{product_id:candidate.id,code:error.code,reason:error.message,evidence_path:error.evidence_path}]});
+   }
+   if(errors.length===3)break;
+  }
  }
  save(join(state,'source-checks/artwork-attempts.json'),{observed_at:new Date().toISOString(),errors,packages:[],passed:false});
  throw new Error('No candidate completed preparation: '+JSON.stringify(errors));

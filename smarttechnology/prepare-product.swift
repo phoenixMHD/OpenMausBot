@@ -16,9 +16,21 @@ func save(_ image: CGImage, _ path: String) throws {
     guard CGImageDestinationFinalize(destination) else { throw NSError(domain: "PNG could not be saved", code: 1) }
 }
 
-func whiteCatalogueCutout(_ source: CGImage) -> CGImage? {
+func whiteCatalogueCutout(_ source: CGImage, protecting foreground: CGImage? = nil) -> CGImage? {
     let width = source.width, height = source.height
     guard width >= 30, height >= 30 else { return nil }
+    var protectedPixels = [UInt8]()
+    if let foreground {
+        guard foreground.width == width, foreground.height == height else { return nil }
+        protectedPixels = [UInt8](repeating: 0, count: width * height * 4)
+        protectedPixels.withUnsafeMutableBytes { bytes in
+            if let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) {
+                context.draw(foreground, in: CGRect(x: 0, y: 0, width: width, height: height))
+            }
+        }
+    }
+    func protected(_ index: Int) -> Bool { !protectedPixels.isEmpty && protectedPixels[index * 4 + 3] >= 247 }
     var pixels = [UInt8](repeating: 0, count: width * height * 4)
     return pixels.withUnsafeMutableBytes { bytes in
         guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
@@ -35,7 +47,7 @@ func whiteCatalogueCutout(_ source: CGImage) -> CGImage? {
         guard border.filter({ white($0) }).count * 100 >= border.count * 95 else { return nil }
         var queue = [Int32]()
         func add(_ index: Int) {
-            if data[index * 4 + 3] > 0 && white(index) {
+            if data[index * 4 + 3] > 0 && white(index) && !protected(index) {
                 data[index * 4 + 3] = 0
                 queue.append(Int32(index))
             }
@@ -55,7 +67,7 @@ func whiteCatalogueCutout(_ source: CGImage) -> CGImage? {
             for ny in max(0, y - 1)...min(height - 1, y + 1) {
                 for nx in max(0, x - 1)...min(width - 1, x + 1) {
                     let neighbour = ny * width + nx
-                    if data[neighbour * 4 + 3] == 255 && white(neighbour, minimum: 230, spread: 18) {
+                    if data[neighbour * 4 + 3] == 255 && !protected(neighbour) && white(neighbour, minimum: 230, spread: 18) {
                         var darkness = 0
                         for ey in max(0, ny - 1)...min(height - 1, ny + 1) {
                             for ex in max(0, nx - 1)...min(width - 1, nx + 1) {
@@ -96,6 +108,28 @@ func whiteCatalogueCutout(_ source: CGImage) -> CGImage? {
                 data[offset] = 0; data[offset + 1] = 0; data[offset + 2] = 0; data[offset + 3] = 0
             }
         }
+        var seen = [Bool](repeating: false, count: width * height)
+        for seed in 0..<(width * height) where data[seed * 4 + 3] > 0 && !seen[seed] {
+            var component = [seed], cursor = 0, pale = true
+            seen[seed] = true
+            while cursor < component.count {
+                let index = component[cursor], x = index % width, y = index / width, offset = index * 4
+                cursor += 1
+                let channels = [Int(data[offset]), Int(data[offset + 1]), Int(data[offset + 2])], alpha = Int(data[offset + 3])
+                pale = pale && channels.min()! * 255 >= 230 * alpha && (channels.max()! - channels.min()!) * 255 <= 18 * alpha
+                for ny in max(0, y - 1)...min(height - 1, y + 1) {
+                    for nx in max(0, x - 1)...min(width - 1, x + 1) {
+                        let neighbour = ny * width + nx
+                        if !seen[neighbour] && data[neighbour * 4 + 3] > 0 {
+                            seen[neighbour] = true; component.append(neighbour)
+                        }
+                    }
+                }
+            }
+            if pale && component.count <= 4 {
+                for index in component { for channel in 0..<4 { data[index * 4 + channel] = 0 } }
+            }
+        }
         var minX = width, minY = height, maxX = -1, maxY = -1
         for index in 0..<(width * height) where data[index * 4 + 3] > 0 {
             minX = min(minX, index % width); maxX = max(maxX, index % width)
@@ -128,15 +162,23 @@ do {
         let request = VNGenerateForegroundInstanceMaskRequest()
         try handler.perform([request])
         guard let observation = request.results?.first, observation.allInstances.count == 1 else { throw NSError(domain: "Product isolation needs one clear foreground object; hold for review", code: 1) }
-        let buffer = try observation.generateMaskedImage(ofInstances: observation.allInstances, from: handler, croppedToInstancesExtent: true)
-        let originalCutout = CIImage(cvPixelBuffer: buffer)
-        let alpha = originalCutout.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputGVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputBVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputAVector": CIVector(x: 0,y: 0,z: 0,w: 0), "inputBiasVector": CIVector(x: 0,y: 0,z: 0,w: 1)])
-        let refined = alpha.applyingFilter("CIMorphologyMinimum", parameters: ["inputRadius": 1.5]).applyingFilter("CIGaussianBlur", parameters: ["inputRadius": 0.35])
-        let refinedCutout = originalCutout.applyingFilter("CIBlendWithMask", parameters: ["inputMaskImage": refined, "inputBackgroundImage": CIImage(color: .clear).cropped(to: originalCutout.extent)]).cropped(to: originalCutout.extent)
-        let cutout = isolation == "vision_refined" ? refinedCutout : originalCutout
-        guard let masked = CIContext().createCGImage(cutout, from: cutout.extent), masked.width >= 30, masked.height >= 30 else { throw NSError(domain: "Foreground product is too small", code: 1) }
-        product = masked
-        isolationMethod = isolation == "vision_refined" ? "vision_refined_foreground_mask" : "vision_foreground_mask"
+        let fullBuffer = try observation.generateMaskedImage(ofInstances: observation.allInstances, from: handler, croppedToInstancesExtent: false)
+        let fullMask = CIImage(cvPixelBuffer: fullBuffer)
+        let foreground = CIContext().createCGImage(fullMask, from: fullMask.extent)
+        if isolation == "vision_refined", let foreground, let guided = whiteCatalogueCutout(source, protecting: foreground) {
+            product = guided
+            isolationMethod = "vision_guided_white_background"
+        } else {
+            let buffer = try observation.generateMaskedImage(ofInstances: observation.allInstances, from: handler, croppedToInstancesExtent: true)
+            let originalCutout = CIImage(cvPixelBuffer: buffer)
+            let alpha = originalCutout.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputGVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputBVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputAVector": CIVector(x: 0,y: 0,z: 0,w: 0), "inputBiasVector": CIVector(x: 0,y: 0,z: 0,w: 1)])
+            let refined = alpha.applyingFilter("CIMorphologyMinimum", parameters: ["inputRadius": 1.5]).applyingFilter("CIGaussianBlur", parameters: ["inputRadius": 0.35])
+            let refinedCutout = originalCutout.applyingFilter("CIBlendWithMask", parameters: ["inputMaskImage": refined, "inputBackgroundImage": CIImage(color: .clear).cropped(to: originalCutout.extent)]).cropped(to: originalCutout.extent)
+            let cutout = isolation == "vision_refined" ? refinedCutout : originalCutout
+            guard let masked = CIContext().createCGImage(cutout, from: cutout.extent), masked.width >= 30, masked.height >= 30 else { throw NSError(domain: "Foreground product is too small", code: 1) }
+            product = masked
+            isolationMethod = isolation == "vision_refined" ? "vision_refined_foreground_mask" : "vision_foreground_mask"
+        }
     }
     let cutoutPath = String(output.dropLast(4)) + "-cutout.png"
     guard let context = CGContext(data: nil, width: 1080, height: 1920, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw NSError(domain: "Cannot create scene", code: 1) }

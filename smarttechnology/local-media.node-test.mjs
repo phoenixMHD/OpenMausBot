@@ -1,10 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
+import { spawnSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareProductImage } from './prepare-image.mjs';
+
+test('concurrent cold native compilation exposes only complete executables', {skip:process.platform!=='darwin',timeout:120000},async()=>{
+ const folder=mkdtempSync(join(tmpdir(),'saman-compiler-')),source=join(folder,'fixture.swift'),cache=join(folder,'cache');
+ try {
+  writeFileSync(source,`print("${folder}")`);
+  const run=()=>new Promise(resolve=>{
+   const child=spawn(process.execPath,['--input-type=module','-e',`import {nativeMediaTool} from ${JSON.stringify(new URL('./prepare-image.mjs',import.meta.url).href)}; console.log(nativeMediaTool(process.argv[1],process.argv[2]));`,source,cache]);
+   let output='',error='';child.stdout.on('data',x=>output+=x);child.stderr.on('data',x=>error+=x);child.on('close',code=>resolve({code,output:output.trim(),error}));
+  });
+  const results=await Promise.all([run(),run()]);
+  for(const result of results){assert.equal(result.code,0,result.error);assert.ok(result.output.startsWith(cache+'/'));assert.equal(spawnSync(result.output,[],{encoding:'utf8'}).stdout.trim(),folder);}
+  assert.equal(results[0].output,results[1].output);assert.equal(readdirSync(cache).length,1);
+ } finally {rmSync(folder,{recursive:true,force:true});}
+});
 
 test('local media preparation rejects missing or non-image input before compiling', () => {
   assert.throws(() => prepareProductImage('/missing/product.jpg', '/missing/logo.png', '/tmp/example.png'), /ENOENT/);
@@ -42,7 +56,7 @@ test('white-matte JPEG edges gain coverage alpha without erasing interiors or ac
   const folder = mkdtempSync(join(tmpdir(), 'saman-matte-'));
   try {
     const source = join(folder, 'source.png');
-    writeFileSync(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFAAAAA8CAIAAAB+RarbAAAAjklEQVR4nO3ZoQ3DMBRFUU8SXNxJPE5mLijoAgmtCiIlsmL3+Vw9aukf7LJNVul9wN0BpwecHnB6wOkBpwecHvCZHnXtsj7g1/sDDAwM3ABcl+fBgIGBgS+Bf54DAwMDjw1uOGBgYGBgYGBgYGBg4IHB2zCfafeBBwkY+CvgP2w68KmA0wNODzg94PSmA+9fl9YLyXsEDQAAAABJRU5ErkJggg==', 'base64'));
+    writeFileSync(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFAAAAA8CAIAAAB+RarbAAAA5UlEQVR4nO3aO04DMRgA4cloWwqUpaam5iQ5DifgODkJdWpqElFwgFDQUCEIUqzN5Gssy7Js65dfslfH45ESiZm+kv1+D8zzzAIdDofv2fV6/asIz8sc7V+ZGi3BOSwxq+u2dOEkRmIkRmIkRpqXh9M8bJ4YYbd9HhDht/cPFkhiJEZiJpZvc//4Q+n29SUdYYmRGImZRh2PRp3SJEZiJEZiprO1NGqVqkdYYiRGYiRGYiRGYiRGYiRGYiTGk2ve3d5Qux7u/vGKN4rESIzESMzq+vXwwkmMxEiMxEiMxEiMoztwbp+4yx7xnun0vQAAAABJRU5ErkJggg==', 'base64'));
     const result = prepareProductImage(source, source, join(folder, 'scene.png'), source);
     const probe = join(folder, 'probe.swift');
     writeFileSync(probe, `import AppKit
@@ -51,7 +65,7 @@ let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: CommandLine.argumen
 let image = CGImageSourceCreateImageAtIndex(source, 0, nil)!
 let width = image.width, height = image.height
 var pixels = [UInt8](repeating: 0, count: width * height * 4)
-var partial = 0, white = 0, blue = 0, accessory = 0
+var partial = 0, white = 0, blue = 0, accessory = 0, speckles = 0, paleAccessory = 0
 pixels.withUnsafeMutableBytes { bytes in
  let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)!
  context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
@@ -59,17 +73,21 @@ pixels.withUnsafeMutableBytes { bytes in
  for p in stride(from: 0, to: data.count, by: 4) {
   let a = data[p+3]
   if a > 0 && a < 255 { partial += 1 }
+  if a == 255 && data[p] == 236 && data[p+1] == 236 && data[p+2] == 236 { paleAccessory += 1 }
+  if a == 255 && data[p] == 235 && data[p+1] == 235 && data[p+2] == 235 { speckles += 1 }
   if a == 255 && data[p] == 255 && data[p+1] == 255 && data[p+2] == 255 { white += 1 }
   if a == 255 && data[p] == 40 && data[p+1] == 80 && data[p+2] == 120 { blue += 1 }
   if a == 255 && data[p] == 80 && data[p+1] == 30 && data[p+2] == 50 { accessory += 1 }
  }
 }
-print("\\(partial) \\(white) \\(blue) \\(accessory)")
+print("\\(partial) \\(white) \\(blue) \\(accessory) \\(speckles) \\(paleAccessory)")
 `);
     const checked = spawnSync('swift', [probe, result.cutout], { encoding: 'utf8', timeout: 60000 });
     assert.equal(checked.status, 0, checked.stderr);
-    const [partial, white, blue, accessory] = checked.stdout.trim().split(/\s+/).map(Number);
+    const [partial, white, blue, accessory, speckles, paleAccessory] = checked.stdout.trim().split(/\s+/).map(Number);
     assert.ok(partial >= 20, 'anti-aliased edge pixels must retain fractional coverage');
+    assert.equal(speckles, 0, 'detached near-white JPEG speckles must not survive');
+    assert.equal(paleAccessory, 25, 'a small detached pale accessory is preserved');
     assert.equal(white, 25, 'enclosed white product detail is preserved');
     assert.equal(blue, 1175, 'opaque product interior is unchanged');
     assert.equal(accessory, 300, 'separate accessory is unchanged');

@@ -15,7 +15,7 @@ test('artwork preparation completes both unapproved drafts; review is explicit a
   writeFileSync(join(state,'daily-ledger.json'),JSON.stringify({intents:[]}));
   const brief=join(state,'brief.json');writeFileSync(brief,JSON.stringify({headline:'Product',subline:'Verified product',specifications:[{label:'RAM',value:'8 GB'},{label:'Storage',value:'256 GB'}],captions:{facebook:'Product. Contact us.',instagram:'Product. More details in DMs.'}}));
   const quote={product_id:'p',source_fingerprint:'fresh',sale_price:{amount:'120000',currency:'IQD',delivery_included:true}};
-  const services={quote:()=>quote,prepare:(a,b,out)=>{writeFileSync(out,'scene');const cutout=out.replace('.png','-cutout.png');writeFileSync(cutout,'cutout');return {cutout};},render:(a,b,c,d,out)=>{writeFileSync(out,'poster');return {background_removed:true,cutout_path:b};}};
+  const services={quote:()=>quote,prepare:(a,b,out)=>{writeFileSync(out,'scene');const cutout=out.replace('.png','-cutout.png');writeFileSync(cutout,'cutout');return {cutout,cutout_width:800,cutout_height:600};},render:(a,b,c,d,out)=>{writeFileSync(out,'poster');return {background_removed:true,cutout_path:b};}};
   const original=JSON.parse(readFileSync(brief));
   writeFileSync(brief,JSON.stringify({...original,specifications:['8 GB','256 GB']}));
   assert.throws(()=>buildArtwork(state,'p',brief,join(state,'bad-schema'),services),/must be objects/);
@@ -24,6 +24,12 @@ test('artwork preparation completes both unapproved drafts; review is explicit a
   writeFileSync(brief,JSON.stringify({...original,specifications:[{label:'RAM',value:'8 GB 16 GB'},original.specifications[1]]}));
   assert.throws(()=>buildArtwork(state,'p',brief,join(state,'ambiguous'),services),/verified source rows/);
   writeFileSync(brief,JSON.stringify(original));
+  assert.throws(()=>buildArtwork(state,'p',brief,join(state,'tiny-source'),{...services,prepare:(...args)=>({...services.prepare(...args),cutout_width:120,cutout_height:150})}),/source product is too small/i);
+  assert.throws(()=>nextArtwork(state,(...args)=>buildArtwork(...args,{...services,prepare:(...args)=>({...services.prepare(...args),cutout_width:120,cutout_height:150})})),/No candidate completed/);
+  const lowResolution=join(state,'source-checks/prepared-feed-packages.json');
+  assert.equal(JSON.parse(readFileSync(lowResolution)).holds[0].code,'insufficient_source_resolution');
+  let repeated=false;assert.throws(()=>nextArtwork(state,()=>{repeated=true;}),/No candidate/);assert.equal(repeated,false);
+  rmSync(lowResolution);
   const result=buildArtwork(state,'p',brief,join(state,'artwork'),services);
   const productFile=join(state,'products.json');const productData=JSON.parse(readFileSync(productFile));productData.products.p.source_observation.specifications.unshift({label:'Processor',value:'8-core 10-core'},{label:'RAM',value:'8 GB'});writeFileSync(productFile,JSON.stringify(productData));
   const automatic=nextArtwork(state,(...args)=>buildArtwork(...args,services));
