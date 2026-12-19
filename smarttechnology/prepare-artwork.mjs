@@ -41,14 +41,24 @@ export function buildArtwork(state,id,briefPath,output,services={quote:freshQuot
  if(copy.some(x=>typeof x!=='string' || !x.trim() || x.length>2200 || /(?:IQD|USD|دینار|دۆلار|\$)/i.test(x) || observation.sku && x.toLowerCase().includes(observation.sku.toLowerCase())))throw new Error('Supply captions without private SKU codes or prices; the helper adds the fresh approved price.');
  mkdirSync(output,{mode:0o700});
  const planPath=join(output,'plan.json');save(planPath,plan);save(join(output,'quote.json'),quote);
- const isolation=services.prepare(source,logo,join(output,'scene.png'),background);save(join(output,'isolation.json'),isolation);
+ const isolation=services.prepare(source,logo,join(output,'scene.png'),background,brief.isolation??'auto');save(join(output,'isolation.json'),isolation);
  const poster=join(output,'poster.png'),render=services.render(background,isolation.cutout,logo,planPath,poster);save(join(output,'render.json'),render);
  const paths={source,cutout:isolation.cutout,poster,plan:planPath,background,logo};
  const hashes=Object.fromEntries(Object.entries(paths).map(([k,p])=>[k,hash(p)]));
  const bundlePath=join(output,'bundle.json');
  const packages=networks.map(network=>({product_id:id,network,format:'feed',caption:`${brief.captions[network]}\n${quote.sale_price.amount.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} دینار — گەیاندن لەخۆدەگرێت.`,media_path:poster,media_review:{passed:false,sha256:hashes.poster,render_receipt:render},source_fingerprint:quote.source_fingerprint,sale_price:quote.sale_price,review_evidence:null,media_url:null,scheduled_at:null}));
- const bundle={observed_at:new Date().toISOString(),product_id:id,paths,hashes,packages,poster,bundle_path:bundlePath,requires_visual_review:true};
+ const bundle={brief_path:privateFile(state,briefPath),isolation:brief.isolation??'auto',observed_at:new Date().toISOString(),product_id:id,paths,hashes,packages,poster,bundle_path:bundlePath,requires_visual_review:true};
  save(bundlePath,bundle);return bundle;
+}
+
+export function correctArtwork(state,bundlePath,build=buildArtwork) {
+ state=realpathSync(state);bundlePath=privateFile(state,bundlePath);const bundle=read(bundlePath);
+ if(bundle.isolation==='vision_refined')throw new Error('One mask correction was already attempted; keep the item held.');
+ const original=bundle.brief_path ?? join(dirname(dirname(bundlePath)),basename(dirname(bundlePath))+'-brief.json');
+ const brief=read(privateFile(state,original));
+ const key=randomUUID(),parent=dirname(dirname(bundlePath)),briefPath=join(parent,key+'-brief.json');
+ save(briefPath,{...brief,isolation:'vision_refined'});
+ return build(state,bundle.product_id,briefPath,join(parent,key));
 }
 
 export function nextArtwork(state, build=buildArtwork) {
@@ -101,8 +111,9 @@ export function approveArtwork(state,bundlePath,review) {
 
 if(process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
  const [mode,state,...args]=process.argv.slice(2);
- if(mode==='--help'){console.log('next STATE | build STATE PRODUCT_ID BRIEF.json NEW_DIRECTORY | approve STATE BUNDLE.json VISUAL_REVIEW.json\nBrief schema: '+JSON.stringify({headline:'SHORT_PRODUCT_NAME',subline:'SHORT_DESCRIPTION',specifications:[{label:'EXACT_SOURCE_LABEL',value:'EXACT_SOURCE_VALUE'},{label:'DISPLAY_LABEL',source_label:'EXACT_SOURCE_LABEL',value:'EXACT_SOURCE_VALUE'}],captions:{facebook:'PRICE_FREE_CAPTION',instagram:'PRICE_FREE_CAPTION'}}));process.exit(0);}
- if(mode==='next' && args.length===0)console.log(JSON.stringify(nextArtwork(state)));
+ if(mode==='--help'){console.log('correct STATE BUNDLE.json | next STATE | build STATE PRODUCT_ID BRIEF.json NEW_DIRECTORY | approve STATE BUNDLE.json VISUAL_REVIEW.json\nBrief schema: '+JSON.stringify({headline:'SHORT_PRODUCT_NAME',subline:'SHORT_DESCRIPTION',specifications:[{label:'EXACT_SOURCE_LABEL',value:'EXACT_SOURCE_VALUE'},{label:'DISPLAY_LABEL',source_label:'EXACT_SOURCE_LABEL',value:'EXACT_SOURCE_VALUE'}],captions:{facebook:'PRICE_FREE_CAPTION',instagram:'PRICE_FREE_CAPTION'}}));process.exit(0);}
+ if(mode==='correct' && args.length===1)console.log(JSON.stringify(correctArtwork(state,args[0])));
+ else if(mode==='next' && args.length===0)console.log(JSON.stringify(nextArtwork(state)));
  else if(mode==='build' && args.length===3)console.log(JSON.stringify(buildArtwork(state,...args)));
  else if(mode==='approve' && args.length===2)console.log(JSON.stringify(approveArtwork(state,args[0],read(privateFile(state,args[1])))));
  else throw new Error('Usage: prepare-artwork.mjs build STATE PRODUCT_ID BRIEF.json NEW_DIRECTORY | approve STATE BUNDLE.json VISUAL_REVIEW.json');

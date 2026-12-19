@@ -645,3 +645,9 @@ A complete hash-matched visual review with any failed quality flag is saved
 as an item-specific hold by the artwork helper before approval is refused.
 The next selector skips that product instead of repeatedly rendering the same
 rejected cutout. Other products' saved packages and holds remain intact.
+
+For a failed cutout, `node prepare-artwork.mjs correct STATE BUNDLE.json`
+allows one local macOS Vision foreground-mask correction with alpha-edge
+refinement. It saves a separate brief and unapproved bundle; source/price and
+all visual, transparency/hash and publication checks remain mandatory. It
+never reinstates an opaque supplier background or permits a second correction.

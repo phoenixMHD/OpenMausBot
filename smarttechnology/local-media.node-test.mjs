@@ -18,6 +18,7 @@ test('a supplied scene must be a supported image before native processing', () =
     writeFileSync(photo, 'not-an-image');
     assert.throws(() => prepareProductImage(photo, photo, join(folder, 'new.png'), import.meta.filename), /PNG, JPEG or WebP/);
     assert.throws(() => prepareProductImage(photo, photo, join(folder, 'new.png')), /background is required/);
+    assert.throws(() => prepareProductImage(photo, photo, join(folder, 'new.png'), photo, 'invented'), /auto or vision_refined/);
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
 

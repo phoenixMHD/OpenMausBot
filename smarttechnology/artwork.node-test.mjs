@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {buildArtwork,approveArtwork,nextArtwork} from './prepare-artwork.mjs';
+import {buildArtwork,approveArtwork,nextArtwork,correctArtwork} from './prepare-artwork.mjs';
 
 test('artwork preparation completes both unapproved drafts; review is explicit and hash bound',()=>{
  const state=mkdtempSync(join(tmpdir(),'saman-artwork-'));
@@ -27,6 +27,9 @@ test('artwork preparation completes both unapproved drafts; review is explicit a
   const result=buildArtwork(state,'p',brief,join(state,'artwork'),services);
   const automatic=nextArtwork(state,(...args)=>buildArtwork(...args,services));
   assert.equal(automatic.packages.length,2);assert.equal(automatic.product_id,'p');
+  const corrected=correctArtwork(state,result.bundle_path,(...args)=>buildArtwork(...args,services));
+  assert.equal(corrected.isolation,'vision_refined');assert.equal(corrected.packages[0].media_review.passed,false);
+  assert.throws(()=>correctArtwork(state,corrected.bundle_path),/already attempted/);
   assert.equal(result.packages.length,2);assert.ok(result.packages.every(p=>p.media_review.passed===false));
   assert.throws(()=>approveArtwork(state,result.bundle_path,{}),/visual review/);
   const review={source_matches:true,background_removed:true,edges_clean:true,copy_and_price_correct:true,observations:'Compared source, cutout and final artwork; no white panel or halo.',hashes:result.hashes};

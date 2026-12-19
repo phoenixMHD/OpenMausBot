@@ -111,14 +111,16 @@ func colour(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGCol
 
 
 do {
-    guard CommandLine.arguments.count == 5 else { throw NSError(domain: "Usage: product-image SOURCE LOGO NEW_OUTPUT.png BACKGROUND", code: 1) }
+    guard [5,6].contains(CommandLine.arguments.count) else { throw NSError(domain: "Usage: product-image SOURCE LOGO NEW_OUTPUT.png BACKGROUND", code: 1) }
     let source = try image(CommandLine.arguments[1])
     let logo = try image(CommandLine.arguments[2])
     let output = CommandLine.arguments[3]
     guard !FileManager.default.fileExists(atPath: output) else { throw NSError(domain: "Output already exists", code: 1) }
     let product: CGImage
     let isolationMethod: String
-    if let catalogue = whiteCatalogueCutout(source) {
+    let isolation = CommandLine.arguments.count == 6 ? CommandLine.arguments[5] : "auto"
+    guard ["auto","vision_refined"].contains(isolation) else { throw NSError(domain: "Unsupported isolation method", code: 1) }
+    if isolation == "auto", let catalogue = whiteCatalogueCutout(source) {
         product = catalogue
         isolationMethod = "border_connected_white_background"
     } else {
@@ -127,10 +129,14 @@ do {
         try handler.perform([request])
         guard let observation = request.results?.first, observation.allInstances.count == 1 else { throw NSError(domain: "Product isolation needs one clear foreground object; hold for review", code: 1) }
         let buffer = try observation.generateMaskedImage(ofInstances: observation.allInstances, from: handler, croppedToInstancesExtent: true)
-        let cutout = CIImage(cvPixelBuffer: buffer)
+        let originalCutout = CIImage(cvPixelBuffer: buffer)
+        let alpha = originalCutout.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputGVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputBVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputAVector": CIVector(x: 0,y: 0,z: 0,w: 0), "inputBiasVector": CIVector(x: 0,y: 0,z: 0,w: 1)])
+        let refined = alpha.applyingFilter("CIMorphologyMinimum", parameters: ["inputRadius": 1.5]).applyingFilter("CIGaussianBlur", parameters: ["inputRadius": 0.35])
+        let refinedCutout = originalCutout.applyingFilter("CIBlendWithMask", parameters: ["inputMaskImage": refined, "inputBackgroundImage": CIImage(color: .clear).cropped(to: originalCutout.extent)]).cropped(to: originalCutout.extent)
+        let cutout = isolation == "vision_refined" ? refinedCutout : originalCutout
         guard let masked = CIContext().createCGImage(cutout, from: cutout.extent), masked.width >= 30, masked.height >= 30 else { throw NSError(domain: "Foreground product is too small", code: 1) }
         product = masked
-        isolationMethod = "vision_foreground_mask"
+        isolationMethod = isolation == "vision_refined" ? "vision_refined_foreground_mask" : "vision_foreground_mask"
     }
     let cutoutPath = String(output.dropLast(4)) + "-cutout.png"
     guard let context = CGContext(data: nil, width: 1080, height: 1920, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw NSError(domain: "Cannot create scene", code: 1) }
