@@ -13,6 +13,22 @@ NOW = datetime(2026, 12, 12, 12, tzinfo=timezone.utc)
 
 
 class NativeRepurposeTests(unittest.TestCase):
+    def test_personal_marketplace_account_does_not_relax_publication_urls(self):
+        url = 'https://www.facebook.com/profile.php?id=123'
+        def hold(candidate):
+            self.workflow['repurpose']['routes']['facebook_marketplace'] = {
+                'enabled': True, 'account_url': candidate}
+            accounts = {'facebook_marketplace': {
+                **self.accounts['facebook_story'], 'account_url': candidate}}
+            return native.route_hold(self.workflow, accounts, 'facebook_marketplace', NOW)
+        self.assertIsNone(hold(url))
+        for bad in [url+'&id=456', url+'&redirect=x', url.replace('123','abc'),
+                    url.replace('123','0'), url+'#other', url.replace('https:','http:'),
+                    url.replace('www.facebook.com','www.facebook.com.evil.test'),
+                    url.replace('www.facebook.com','user@www.facebook.com')]:
+            with self.subTest(url=bad): self.assertIsNotNone(hold(bad))
+        self.assertFalse(native.native_url(url, 'facebook', 'marketplace'))
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

@@ -43,7 +43,17 @@ def route_hold(workflow, accounts, key, now):
     account = accounts.get(key, {})
     if workflow.get('repurpose', {}).get('enabled') is not True or route.get('enabled') is not True:
         return 'Native republishing route is disabled'
-    if not native_url(route.get('account_url'), ROUTES[key][0]) or route['account_url'] != account.get('account_url'):
+    approved_url = route.get('account_url')
+    valid_account = native_url(approved_url, ROUTES[key][0])
+    if key == 'facebook_marketplace':
+        parsed = urlparse(approved_url or '')
+        query = parse_qs(parsed.query, keep_blank_values=True)
+        if (parsed.scheme == 'https' and parsed.netloc in {'facebook.com', 'www.facebook.com'}
+                and parsed.path == '/profile.php' and not parsed.fragment):
+            ids = query.get('id', [])
+            valid_account = (query.keys() == {'id'} and len(ids) == 1
+                and ids[0].isascii() and ids[0].isdecimal() and int(ids[0]) > 0)
+    if not valid_account or approved_url != account.get('account_url'):
         return 'An approved native account identity is required'
     if (account.get('identity_verified') is not True or account.get('eligible') is not True
             or not account.get('evidence') or not recent(account.get('observed_at'), now, 30)):
