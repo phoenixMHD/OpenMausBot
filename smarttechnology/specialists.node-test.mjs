@@ -41,6 +41,7 @@ test('specialist setup preserves the saved session, business rules, other staff 
     const installedPublisherSkill=await api('bots/'+publisher.id+'/skills/product-publisher');
     assert.match(installedPublisherSkill.text,/MUST read a fresh snapshot and agent_browser_get_text/);
     assert.match(installedPublisherSkill.text,/connections: an array/);
+    assert.match(installedPublisherSkill.text,/Future scheduled rows keep consuming capacity but do not need another browser read-back before their due time/);
     assert.deepEqual(care.mcpServers,[]);
     assert.ok(!care.toolScope.allow.some(x=>x.startsWith('mcp:metricool:')));
     assert.equal(publisher.browserProfile,chief.browserProfile);
@@ -123,6 +124,7 @@ test('native slots keep bounded sequential pairs, independent inbox and strict s
   assert.match(prompt,/account-wide native blocker/);
   assert.match(prompt,/Held or attempted products never count toward that goal/);
   assert.match(prompt,/without redrawing when an exact fresh quote matches/);
+  assert.match(prompt,/due scheduled and uncertain Meta intents/);
   assert.match(prompt,/PRIORITY: inspect .*source-checks\/prepared-feed-packages.json/);
   assert.match(prompt,/Do not run next, build or correct while a matching reviewed pair is waiting/);
   const leadSkill=readFileSync(new URL('./team-lead/SKILL.md',import.meta.url),'utf8');
