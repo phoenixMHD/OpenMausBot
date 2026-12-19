@@ -48,6 +48,9 @@ class EmployeeContextTest(unittest.TestCase):
             self.assertIn('good',[p['id'] for p in context['preparation_candidates']])
             self.assertNotIn('out',[p['id'] for p in context['preparation_candidates']])
             self.assertNotIn('used',[p['id'] for p in context['preparation_candidates']])
+            (state/'source-checks').mkdir()
+            (state/'source-checks/prepared-feed-packages.json').write_text(json.dumps({'packages':[],'holds':[{'product_id':'good','reason':'review rejected'}]}))
+            self.assertEqual(employee_context(state,'manager')['preparation_candidates'],[])
 
     def test_missing_configuration_is_an_error_not_an_empty_success(self):
         with tempfile.TemporaryDirectory() as folder:

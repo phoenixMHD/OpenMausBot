@@ -39,7 +39,10 @@ def employee_context(state, role):
     }
     if role == 'manager':
         candidates = []
+        held = {h.get('product_id') for h in saved('source-checks/prepared-feed-packages.json', {}).get('holds', [])}
         for item in items:
+            if item.get('id') in held:
+                continue
             obs = item.get('source_observation', {})
             if obs.get('holds') or obs.get('availability') != 'in_stock' or obs.get('condition') != 'new':
                 continue
