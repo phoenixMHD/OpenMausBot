@@ -72,3 +72,17 @@ class EmployeeContextTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(FileNotFoundError):
                 employee_context(folder, 'publisher')
+
+    def test_pending_review_survives_old_media_hold_but_excludes_used_or_external_bundles(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            (state/'workflow.json').write_text(json.dumps({'daily':{'script':'/repo/helper.py'}}))
+            (state/'products.json').write_text(json.dumps({'products':{id:{'id':id,'source_observation':{'sku':id}} for id in ['good','used']}}))
+            (state/'daily-ledger.json').write_text(json.dumps({'intents':[{'id':'i','product_id':'used','status':'uncertain'}]}))
+            bundle=state/'bundle.json'; bundle.write_text('{}')
+            (state/'source-checks').mkdir()
+            (state/'source-checks/prepared-feed-packages.json').write_text(json.dumps({'holds':[{'product_id':'good','reason':'old rejected mask'}], 'pending_reviews':[
+                {'product_id':'good','bundle_path':str(bundle)}, {'product_id':'used','bundle_path':str(bundle)},
+                {'product_id':'good','bundle_path':'/etc/hosts'}, {'product_id':'good','bundle_path':str(state/'missing.json')}]}))
+            pending=employee_context(state,'manager')['pending_artwork']
+            self.assertEqual(pending,[{'product_id':'good','bundle_path':str(bundle)}])

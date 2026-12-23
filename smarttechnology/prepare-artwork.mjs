@@ -54,7 +54,11 @@ export function buildArtwork(state,id,briefPath,output,services={quote:freshQuot
  const bundlePath=join(output,'bundle.json');
  const packages=networks.map(network=>({product_id:id,network,format:'feed',caption:`${brief.captions[network]}\n${quote.sale_price.amount.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} دینار — گەیاندن لەخۆدەگرێت.`,media_path:poster,media_review:{passed:false,sha256:hashes.poster,render_receipt:render},source_fingerprint:quote.source_fingerprint,sale_price:quote.sale_price,review_evidence:null,media_url:null,scheduled_at:null}));
  const bundle={brief_path:privateFile(state,briefPath),isolation:brief.isolation??'auto',observed_at:new Date().toISOString(),product_id:id,paths,hashes,packages,poster,bundle_path:bundlePath,requires_visual_review:true};
- save(bundlePath,bundle);return bundle;
+ save(bundlePath,bundle);
+ const preparedPath=join(state,'source-checks/prepared-feed-packages.json');mkdirSync(dirname(preparedPath),{recursive:true,mode:0o700});
+ const prior=existsSync(preparedPath)?read(preparedPath):{packages:[],holds:[]};
+ save(preparedPath,{...prior,pending_reviews:[...(prior.pending_reviews??[]).filter(p=>p.product_id!==id),{product_id:id,bundle_path:bundlePath}]});
+ return bundle;
 }
 
 export function correctArtwork(state,bundlePath,build=buildArtwork) {
@@ -110,18 +114,18 @@ export function approveArtwork(state,bundlePath,review) {
  for(const [key,path] of Object.entries(bundle.paths))if(hash(privateFile(state,path))!==bundle.hashes[key])throw new Error('Reviewed artwork or source changed.');
  const evidence=join(dirname(bundlePath),'visual-review.json');save(evidence,{...review,observed_at:new Date().toISOString(),product_id:bundle.product_id,paths:bundle.paths});
  const preparedPath=join(state,'source-checks/prepared-feed-packages.json');
+ const prior=existsSync(preparedPath)?read(preparedPath):{packages:[],holds:[]};
+ const pending_reviews=(prior.pending_reviews??[]).filter(p=>p.product_id!==bundle.product_id);
  if(!['source_matches','background_removed','edges_clean','copy_and_price_correct'].every(k=>review[k]===true)) {
-  const prior=existsSync(preparedPath)?read(preparedPath):{packages:[],holds:[]};
   const hold={product_id:bundle.product_id,reason:review.observations,visual_review:evidence,hashes:bundle.hashes};
-  save(preparedPath,{...prior,observed_at:new Date().toISOString(),packages:(prior.packages??[]).filter(p=>p.product_id!==bundle.product_id),holds:[...(prior.holds??[]).filter(h=>h.product_id!==bundle.product_id),hold]});
+  save(preparedPath,{...prior,pending_reviews,observed_at:new Date().toISOString(),packages:(prior.packages??[]).filter(p=>p.product_id!==bundle.product_id),holds:[...(prior.holds??[]).filter(h=>h.product_id!==bundle.product_id),hold]});
   throw new Error('Failed visual review saved as an item hold; select the next candidate.');
  }
  const packages=bundle.packages.map(p=>({...p,review_evidence:evidence,media_review:{...p.media_review,passed:true}}));
- const prior=existsSync(preparedPath)?read(preparedPath):{packages:[],holds:[]};
  const ledger=read(join(state,'daily-ledger.json'));
  const waiting=(prior.packages??[]).filter(p=>p.product_id!==bundle.product_id && !ledger.intents.some(r=>r.product_id===p.product_id && r.network===p.network && (r.format??'feed')==='feed' && r.status!=='held'));
  const holds=(prior.holds??[]).filter(h=>h.product_id!==bundle.product_id);
- const result={observed_at:new Date().toISOString(),packages:[...waiting,...packages],holds};
+ const result={...prior,pending_reviews,observed_at:new Date().toISOString(),packages:[...waiting,...packages],holds};
  save(join(dirname(bundlePath),'accepted-packages.json'),result);
  mkdirSync(join(state,'source-checks'),{recursive:true,mode:0o700});save(join(state,'source-checks/prepared-feed-packages.json'),result);return result;
 }

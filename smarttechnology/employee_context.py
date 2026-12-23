@@ -47,14 +47,19 @@ def employee_context(state, role, candidate_limit=12):
         'policy': 'Use existing helpers for every live gate/reservation. No uncertain or failed write retries. This summary is not fresh source, account or quota verification.'
     }
     by_id = {item.get('id'): item for item in items}
+    prepared = saved('source-checks/prepared-feed-packages.json', {})
     result['prepared_packages'] = [{key: package.get(key) for key in
         ['product_id', 'network', 'media_path', 'source_fingerprint', 'sale_price', 'review_evidence']}
-        for package in saved('source-checks/prepared-feed-packages.json', {}).get('packages', [])
+        for package in prepared.get('packages', [])
         if package.get('product_id') in by_id and package.get('media_review', {}).get('passed') is True
         and not feed_used(by_id[package['product_id']], package.get('network'))]
     if role == 'manager':
+        result['pending_artwork'] = [{key: row[key] for key in ['product_id', 'bundle_path']} for row in prepared.get('pending_reviews', [])
+            if row.get('product_id') in by_id and not feed_used(by_id[row['product_id']])
+            and Path(row.get('bundle_path', '')).resolve().is_relative_to(state)
+            and Path(row.get('bundle_path', '')).is_file()]
         candidates = []
-        held = {h.get('product_id') for h in saved('source-checks/prepared-feed-packages.json', {}).get('holds', [])}
+        held = {h.get('product_id') for h in prepared.get('holds', [])}
         for item in items:
             if item.get('id') in held:
                 continue
