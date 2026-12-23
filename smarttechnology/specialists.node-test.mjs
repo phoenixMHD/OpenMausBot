@@ -44,6 +44,8 @@ test('specialist setup preserves the saved session, business rules, other staff 
     assert.match(installedPublisherSkill.text,/Future scheduled rows keep consuming capacity but do not need another browser read-back before their due time/);
     assert.match(installedPublisherSkill.text,/GET http:\/\/127\.0\.0\.1:18879\/api\/bots\?messages=0/);
     assert.match(installedPublisherSkill.text,/tasks\[\]\.busy/);
+    assert.match(installedPublisherSkill.text,/Preserve bright silver rims/);
+    assert.match(installedPublisherSkill.text,/matte halo extending outside the source silhouette/);
     assert.deepEqual(care.mcpServers,[]);
     assert.ok(!care.toolScope.allow.some(x=>x.startsWith('mcp:metricool:')));
     assert.equal(publisher.browserProfile,chief.browserProfile);
@@ -144,4 +146,5 @@ test('native slots keep bounded sequential pairs, independent inbox and strict s
   assert.match(prompt,/Do not run next, build or correct while a matching reviewed pair is waiting/);
   const leadSkill=readFileSync(new URL('./team-lead/SKILL.md',import.meta.url),'utf8');
   assert.match(leadSkill,/Preserve other prepared packages and holds/);
+  assert.match(leadSkill,/Preserve bright silver rims/);
 });
