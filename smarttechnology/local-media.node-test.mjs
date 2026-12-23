@@ -129,3 +129,45 @@ print("\\(partial) \\(silver)")
     assert.equal(silver, 2204, 'silver body pixels remain fully opaque and unchanged');
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
+
+for(const matte of [248,245]) test(`multi-pixel JPEG matte ${matte} loses white contamination without changing opaque interiors`, {skip:process.platform!=='darwin',timeout:120000},()=>{
+ const folder=mkdtempSync(join(tmpdir(),'saman-wide-matte-'));
+ try {
+  const source=join(folder,'source.png'),fixture=join(folder,'fixture.swift');
+  writeFileSync(fixture,`import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+var pixels=[UInt8](repeating:255,count:100*80*4)
+for (inset,gray) in [(0,255),(10,${matte}),(18,225),(19,205),(20,80),(21,40)] {
+ for y in inset..<(80-inset) { for x in inset..<(100-inset) {for channel in 0..<3 {pixels[(y*100+x)*4+channel]=UInt8(gray)}}}
+}
+let provider=CGDataProvider(data:Data(pixels) as CFData)!
+let image=CGImage(width:100,height:80,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:400,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent)!
+let d=CGImageDestinationCreateWithURL(URL(fileURLWithPath:CommandLine.arguments[1]) as CFURL,UTType.png.identifier as CFString,1,nil)!
+CGImageDestinationAddImage(d,image,nil); CGImageDestinationFinalize(d)
+`);
+  const created=spawnSync('swift',[fixture,source],{encoding:'utf8',timeout:60000});assert.equal(created.status,0,created.stderr);
+  const result=prepareProductImage(source,source,join(folder,'scene.png'),source);
+  const probe=join(folder,'probe.swift');
+  writeFileSync(probe,`import AppKit
+import ImageIO
+let image=CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(URL(fileURLWithPath:CommandLine.arguments[1]) as CFURL,nil)!,0,nil)!
+var pixels=[UInt8](repeating:0,count:image.width*image.height*4), opaqueMatte=0, interior=0, partial=0
+pixels.withUnsafeMutableBytes { bytes in
+ let c=CGContext(data:bytes.baseAddress,width:image.width,height:image.height,bitsPerComponent:8,bytesPerRow:image.width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)!
+ c.draw(image,in:CGRect(x:0,y:0,width:image.width,height:image.height)); let d=bytes.bindMemory(to:UInt8.self)
+ for p in stride(from:0,to:d.count,by:4) {
+  if d[p+3]==255 && (d[p]==245 || d[p]==225 || d[p]==205) {opaqueMatte += 1}
+  if d[p+3]==255 && d[p]==40 {interior += 1}
+  if d[p+3]>0 && d[p+3]<255 {partial += 1}
+ }
+}
+print("\\(opaqueMatte) \\(interior) \\(partial)")
+`);
+  const checked=spawnSync('swift',[probe,result.cutout],{encoding:'utf8',timeout:60000});assert.equal(checked.status,0,checked.stderr);
+  const [opaqueMatte,interior,partial]=checked.stdout.trim().split(/\s+/).map(Number);
+  assert.equal(opaqueMatte,0,'the wider neutral matte fringe must not remain opaque');
+  assert.equal(interior,58*38,'opaque product pixels must remain unchanged');
+  assert.ok(partial>300,'matte coverage must remain antialiased rather than hard-eroded');
+ } finally {rmSync(folder,{recursive:true,force:true});}
+});

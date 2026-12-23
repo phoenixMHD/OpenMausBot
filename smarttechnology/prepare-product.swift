@@ -46,8 +46,8 @@ func whiteCatalogueCutout(_ source: CGImage, protecting foreground: CGImage? = n
             + (1..<(height - 1)).flatMap { [$0 * width, $0 * width + width - 1] }
         guard border.filter({ white($0) }).count * 100 >= border.count * 95 else { return nil }
         var queue = [Int32]()
-        func add(_ index: Int) {
-            if data[index * 4 + 3] > 0 && white(index) && !protected(index) {
+        func add(_ index: Int, minimum: UInt8 = 246, spread: Int = 6) {
+            if data[index * 4 + 3] > 0 && white(index, minimum: minimum, spread: spread) && !protected(index) {
                 data[index * 4 + 3] = 0
                 queue.append(Int32(index))
             }
@@ -61,23 +61,26 @@ func whiteCatalogueCutout(_ source: CGImage, protecting foreground: CGImage? = n
             if index >= width { add(index - width) }
             if index + width < width * height { add(index + width) }
         }
-        var edgePixels = Set<Int>()
+        next = 0
+        while next < queue.count {
+            let index = Int(queue[next]); next += 1
+            let x = index % width, y = index / width
+            for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] where nx >= 0 && nx < width && ny >= 0 && ny < height {
+                let neighbour = ny * width + nx
+                if data[neighbour * 4 + 3] == 0 || !white(neighbour, minimum: 242, spread: 12) { continue }
+                let patch = (max(0, ny - 1)...min(height - 1, ny + 1)).allSatisfy { py in
+                    (max(0, nx - 1)...min(width - 1, nx + 1)).allSatisfy { px in white(py * width + px, minimum: 242, spread: 12) }
+                }
+                if patch { add(neighbour, minimum: 242, spread: 12) }
+            }
+        }
+        var frontier = Set<Int>()
         for item in queue {
             let index = Int(item), x = index % width, y = index / width
             for ny in max(0, y - 1)...min(height - 1, y + 1) {
                 for nx in max(0, x - 1)...min(width - 1, x + 1) {
                     let neighbour = ny * width + nx
-                    if data[neighbour * 4 + 3] == 255 && !protected(neighbour) && white(neighbour, minimum: 230, spread: 18) {
-                        var darkness = 0
-                        for ey in max(0, ny - 1)...min(height - 1, ny + 1) {
-                            for ex in max(0, nx - 1)...min(width - 1, nx + 1) {
-                                let p = (ey * width + ex) * 4
-                                if data[p + 3] == 255 { darkness = max(darkness, 255 - Int(min(data[p], data[p + 1], data[p + 2]))) }
-                            }
-                        }
-                        let edgeDarkness = 255 - Int(min(data[neighbour * 4], data[neighbour * 4 + 1], data[neighbour * 4 + 2]))
-                        if darkness > edgeDarkness + 3 { edgePixels.insert(neighbour) }
-                    }
+                    if data[neighbour * 4 + 3] == 255 && white(neighbour, minimum: 200, spread: 32) { frontier.insert(neighbour) }
                 }
             }
         }
@@ -85,12 +88,28 @@ func whiteCatalogueCutout(_ source: CGImage, protecting foreground: CGImage? = n
             let offset = Int(item) * 4
             data[offset] = 0; data[offset + 1] = 0; data[offset + 2] = 0
         }
-        for index in edgePixels.sorted() {
+        var edgePixels = Set<Int>()
+        for _ in 0..<3 {
+            var nextLayer = Set<Int>()
+            for index in frontier where !edgePixels.contains(index) {
+                edgePixels.insert(index)
+                let x = index % width, y = index / width
+                for ny in max(0, y - 1)...min(height - 1, y + 1) {
+                    for nx in max(0, x - 1)...min(width - 1, x + 1) {
+                        let neighbour = ny * width + nx
+                        if data[neighbour * 4 + 3] == 255 && white(neighbour, minimum: 200, spread: 32) { nextLayer.insert(neighbour) }
+                    }
+                }
+            }
+            frontier = nextLayer
+        }
+        var edgeCoverage = [Int: Double]()
+        for index in edgePixels {
             let offset = index * 4
             let x = index % width, y = index / width
             var foregroundDarkness = 0
-            for ny in max(0, y - 1)...min(height - 1, y + 1) {
-                for nx in max(0, x - 1)...min(width - 1, x + 1) {
+            for ny in max(0, y - 3)...min(height - 1, y + 3) {
+                for nx in max(0, x - 3)...min(width - 1, x + 3) {
                     let neighbour = (ny * width + nx) * 4
                     if data[neighbour + 3] == 255 {
                         foregroundDarkness = max(foregroundDarkness, 255 - Int(min(data[neighbour], data[neighbour + 1], data[neighbour + 2])))
@@ -98,15 +117,7 @@ func whiteCatalogueCutout(_ source: CGImage, protecting foreground: CGImage? = n
                 }
             }
             let darkness = 255 - Int(min(data[offset], data[offset + 1], data[offset + 2]))
-            let alpha = foregroundDarkness > 0 ? min(0.98, Double(darkness) / Double(foregroundDarkness)) : 0
-            if alpha >= 0.02 {
-                for channel in 0..<3 {
-                    data[offset + channel] = UInt8(max(0, min(255, (Double(data[offset + channel]) - 255 * (1 - alpha)).rounded())))
-                }
-                data[offset + 3] = UInt8((alpha * 255).rounded())
-            } else {
-                data[offset] = 0; data[offset + 1] = 0; data[offset + 2] = 0; data[offset + 3] = 0
-            }
+            if foregroundDarkness > darkness + 3 { edgeCoverage[index] = min(0.98, Double(darkness) / Double(foregroundDarkness)) }
         }
         var seen = [Bool](repeating: false, count: width * height)
         for seed in 0..<(width * height) where data[seed * 4 + 3] > 0 && !seen[seed] {
@@ -128,6 +139,17 @@ func whiteCatalogueCutout(_ source: CGImage, protecting foreground: CGImage? = n
             }
             if pale && component.count <= 16 {
                 for index in component { for channel in 0..<4 { data[index * 4 + channel] = 0 } }
+            }
+        }
+        for (index, alpha) in edgeCoverage where data[index * 4 + 3] > 0 {
+            let offset = index * 4
+            if alpha >= 0.02 {
+                for channel in 0..<3 {
+                    data[offset + channel] = UInt8(max(0, min(255, (Double(data[offset + channel]) - 255 * (1 - alpha)).rounded())))
+                }
+                data[offset + 3] = UInt8((alpha * 255).rounded())
+            } else {
+                data[offset] = 0; data[offset + 1] = 0; data[offset + 2] = 0; data[offset + 3] = 0
             }
         }
         var minX = width, minY = height, maxX = -1, maxY = -1
