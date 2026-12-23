@@ -42,6 +42,8 @@ test('specialist setup preserves the saved session, business rules, other staff 
     assert.match(installedPublisherSkill.text,/MUST read a fresh snapshot and agent_browser_get_text/);
     assert.match(installedPublisherSkill.text,/connections: an array/);
     assert.match(installedPublisherSkill.text,/Future scheduled rows keep consuming capacity but do not need another browser read-back before their due time/);
+    assert.match(installedPublisherSkill.text,/GET http:\/\/127\.0\.0\.1:18879\/api\/bots\?messages=0/);
+    assert.match(installedPublisherSkill.text,/tasks\[\]\.busy/);
     assert.deepEqual(care.mcpServers,[]);
     assert.ok(!care.toolScope.allow.some(x=>x.startsWith('mcp:metricool:')));
     assert.equal(publisher.browserProfile,chief.browserProfile);
