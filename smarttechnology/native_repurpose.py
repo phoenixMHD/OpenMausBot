@@ -96,6 +96,7 @@ def parent_feed(ledger, product_id, network, parent_id):
 def plan(state, now):
     workflow = load(state / 'workflow.json', {})
     ledger, jobs = read_ledger(state), []
+    refresh_required = set()
     remaining = marketplace_remaining(workflow, ledger, now)
     accounts = load(state / 'native-accounts.json', {})
     products = load(state / 'products.json', {'products': {}})['products']
@@ -108,13 +109,20 @@ def plan(state, now):
             existing = next((row for row in ledger['intents'] if row.get('route') == key
                 and row.get('product_id') == parent['product_id'] and row['status'] != 'held'), None)
             hold = route_hold(workflow, accounts, key, now) or product_hold(products[parent['product_id']], workflow, now)
+            route = workflow.get('repurpose', {}).get('routes', {}).get(key, {})
+            if (existing is None and hold == 'Native identity, eligibility and composer checks must be fresh (30 minutes)'
+                    and accounts.get(key, {}).get('eligible') is True and not route.get('hold')
+                    and route.get('pilot', {}).get('passed') is True
+                    and (key != 'facebook_marketplace' or remaining)):
+                refresh_required.add(key)
             if not hold and workflow['repurpose']['routes'][key].get('pilot', {}).get('passed') is not True:
                 hold = 'Native format pilot pending'
             if key == 'facebook_marketplace' and not remaining:
                 hold = 'Marketplace daily capacity exhausted or not configured'
             jobs.append({'product_id': parent['product_id'], 'parent_intent_id': parent['id'], 'route': key,
                 'format': format, 'status': existing['status'] if existing else 'pending', 'hold': hold})
-    return {'remaining_by_route': {'facebook_marketplace': remaining},
+    return {'refresh_required_routes': sorted(refresh_required),
+        'remaining_by_route': {'facebook_marketplace': remaining},
         'jobs': jobs, 'pending_jobs': [job for job in jobs if job['status'] == 'pending'
         and (job['route'] != 'facebook_marketplace' or remaining)
         and workflow.get('repurpose', {}).get('enabled') is True

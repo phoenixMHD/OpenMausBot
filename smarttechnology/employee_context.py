@@ -13,6 +13,15 @@ def employee_context(state, role, candidate_limit=12):
     ledger = saved('daily-ledger.json', {'intents': []})
     products = saved('products.json', {'products': []})
     report = saved('daily-report.json', {})
+    def feed_used(item, network=None):
+        obs = item.get('source_observation', {})
+        return any(r.get('format', 'feed') == 'feed' and r['status'] != 'held'
+                   and (network is None or r.get('network') == network)
+                   and (r.get('product_id') == item.get('id')
+                        or bool(obs.get('sku')) and r.get('sku') == obs['sku']
+                        or bool(obs.get('url')) and r.get('source_url') == obs['url'])
+                   for r in ledger.get('intents', []))
+
     items = products.get('products', []) if isinstance(products, dict) else products
     if isinstance(items, dict):
         items = list(items.values())
@@ -37,6 +46,12 @@ def employee_context(state, role, candidate_limit=12):
         'intents': [{key: item.get(key) for key in ['id', 'product_id', 'network', 'status', 'native_url']} for item in ledger.get('intents', [])],
         'policy': 'Use existing helpers for every live gate/reservation. No uncertain or failed write retries. This summary is not fresh source, account or quota verification.'
     }
+    by_id = {item.get('id'): item for item in items}
+    result['prepared_packages'] = [{key: package.get(key) for key in
+        ['product_id', 'network', 'media_path', 'source_fingerprint', 'sale_price', 'review_evidence']}
+        for package in saved('source-checks/prepared-feed-packages.json', {}).get('packages', [])
+        if package.get('product_id') in by_id and package.get('media_review', {}).get('passed') is True
+        and not feed_used(by_id[package['product_id']], package.get('network'))]
     if role == 'manager':
         candidates = []
         held = {h.get('product_id') for h in saved('source-checks/prepared-feed-packages.json', {}).get('holds', [])}
@@ -46,11 +61,7 @@ def employee_context(state, role, candidate_limit=12):
             obs = item.get('source_observation', {})
             if obs.get('holds') or obs.get('availability') != 'in_stock' or obs.get('condition') != 'new':
                 continue
-            used = any(r.get('format', 'feed') == 'feed' and r['status'] != 'held'
-                       and (r.get('product_id') == item.get('id')
-                            or bool(obs.get('sku')) and r.get('sku') == obs['sku']
-                            or bool(obs.get('url')) and r.get('source_url') == obs['url'])
-                       for r in ledger.get('intents', []))
+            used = feed_used(item)
             if used:
                 continue
             try:

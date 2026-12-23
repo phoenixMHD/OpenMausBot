@@ -715,3 +715,9 @@ or invalid limits block new Marketplace reservations. The same Saman routine
 processes eligible Marketplace items after feed work, even when feed capacity
 is exhausted, with the same shared-browser and active-work budget. Feed counts
 are separate. The seller and public city come from the existing route settings.
+
+The compact prepared_packages queue excludes previously reserved feed destinations,
+including published, failed and uncertain writes, while retaining history.
+Native plans expose refresh_required_routes when a previously eligible account
+needs a new browser observation. An expired snapshot does not mean zero
+eligible products; refresh it from the actual composer before selecting work.

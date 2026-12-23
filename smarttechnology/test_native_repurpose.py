@@ -25,6 +25,14 @@ class NativeRepurposeTests(unittest.TestCase):
         self.workflow['repurpose']['routes']['facebook_marketplace']['daily_limit'] = 0
         self.assertIsNone(native.marketplace_remaining(self.workflow, {'intents': []}, NOW))
 
+    def test_stale_native_snapshot_requires_refresh_without_authorizing_a_send(self):
+        self.accounts['facebook_story']['observed_at'] = '2000-01-01T00:00:00+00:00'
+        self.save()
+        result = native.plan(self.state, NOW)
+        self.assertEqual(result['refresh_required_routes'], ['facebook_story'])
+        with self.assertRaisesRegex(ValueError, 'fresh'):
+            native.reserve(self.state, self.package, NOW)
+
     def test_personal_marketplace_account_does_not_relax_publication_urls(self):
         url = 'https://www.facebook.com/profile.php?id=123'
         def hold(candidate):

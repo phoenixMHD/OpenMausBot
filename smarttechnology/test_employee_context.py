@@ -48,7 +48,12 @@ class EmployeeContextTest(unittest.TestCase):
             self.assertIn('good',[p['id'] for p in context['preparation_candidates']])
             self.assertNotIn('out',[p['id'] for p in context['preparation_candidates']])
             self.assertNotIn('used',[p['id'] for p in context['preparation_candidates']])
-            (state/'source-checks').mkdir()
+            (state/'source-checks').mkdir(exist_ok=True)
+            packages=[{'product_id':id,'network':net,'media_review':{'passed':True}} for id,net in [('used','facebook'),('used','instagram'),('good','facebook')]]
+            (state/'source-checks/prepared-feed-packages.json').write_text(json.dumps({'packages':packages}))
+            ready=employee_context(state,'manager')['prepared_packages']
+            self.assertEqual([(p['product_id'],p['network']) for p in ready],[('used','instagram'),('good','facebook')])
+            (state/'source-checks').mkdir(exist_ok=True)
             (state/'source-checks/prepared-feed-packages.json').write_text(json.dumps({'packages':[],'holds':[{'product_id':'good','reason':'review rejected'}]}))
             self.assertEqual(employee_context(state,'manager')['preparation_candidates'],[])
 

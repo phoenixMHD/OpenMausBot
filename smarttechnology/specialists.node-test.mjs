@@ -133,6 +133,8 @@ test('native slots keep bounded sequential pairs, independent inbox and strict s
   assert.match(prompt,/without redrawing when an exact fresh quote matches/);
   assert.match(prompt,/due scheduled and uncertain Meta intents/);
   assert.match(prompt,/remaining_by_route.facebook_marketplace/);
+  assert.match(prompt,/Choose ONLY compact context prepared_packages/);
+  assert.match(prompt,/If refresh_required_routes contains facebook_marketplace/);
   assert.match(prompt,/never use --pilot in a regular run/);
   assert.match(prompt,/When preparation_product_pairs_this_slot is zero, skip feed work and continue directly to step 6/);
   assert.match(prompt,/PRIORITY: inspect .*source-checks\/prepared-feed-packages.json/);
