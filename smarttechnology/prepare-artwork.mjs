@@ -73,6 +73,15 @@ export function correctArtwork(state,bundlePath,build=buildArtwork) {
  return build(state,bundle.product_id,briefPath,join(parent,key));
 }
 
+export function productHeadline(title) {
+ if(title.length<=60)return title;
+ for(const match of title.matchAll(/\b(?:development board|relay module|cnc machine|controller board|board|module|controller|machine|switch|sensor|camera|kit)\b/gi)) {
+  const end=match.index+match[0].length;
+  if(end>=12 && end<=60)return title.slice(0,end);
+ }
+ return title.slice(0,58).replace(/\s+\S*$/,'').trim()+'…';
+}
+
 export function nextArtwork(state, build=buildArtwork) {
  state=realpathSync(state);
  const context=spawnSync('python3',[fileURLToPath(new URL('./employee_context.py',import.meta.url)),'--state',state,'--role','manager','--all-candidates'],{encoding:'utf8',timeout:15000,maxBuffer:1024*1024});
@@ -91,7 +100,7 @@ export function nextArtwork(state, build=buildArtwork) {
   }
   const electronics=workflow.suppliers?.[source.supplier_id]?.artwork?.presentation==='electronics';
   const fullTitle=(source.public_title ?? source.title).replaceAll(source.sku || '\0','').replace(/#[A-Z]+\d*\b/g,'').trim();
-  const headline=electronics && fullTitle.length>60 ? fullTitle.slice(0,61).replace(/\s+\S*$/,'').trim() : fullTitle;
+  const headline=electronics ? productHeadline(fullTitle) : fullTitle;
   if((!electronics && specs.length!==2) || !headline || headline.length>60)continue;
   const parent=join(state,'source-checks/product-artwork',candidate.id);mkdirSync(parent,{recursive:true,mode:0o700});
   const key=randomUUID(),briefPath=join(parent,key+'-brief.json');

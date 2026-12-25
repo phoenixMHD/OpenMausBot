@@ -775,3 +775,12 @@ item holds with actual evidence and source-image hashes. Repeated bounded calls
 advance past unchanged failed images; only a changed source image makes those
 preparation failures eligible for a fresh attempt. A visual-review rejection
 still needs its normal correction/review; it is not silently cleared.
+
+
+The native routine visits Marketplace after two completed feed pairs or six
+media failures, reserving its final five active-work minutes for that lane.
+Each visit may submit at most two new eligible items before returning to feeds;
+this operational batching does not reduce the daily supplier allocations.
+Technical headlines end at a complete product type when possible. A copy-only
+failure gets one new brief/build/review, preserving the accepted isolation mode,
+rather than another mask correction with the same bad headline.

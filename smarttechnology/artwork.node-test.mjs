@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {mkdtempSync,writeFileSync,readFileSync,rmSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {buildArtwork,approveArtwork,nextArtwork,correctArtwork} from './prepare-artwork.mjs';
+import {buildArtwork,approveArtwork,nextArtwork,correctArtwork,productHeadline} from './prepare-artwork.mjs';
 
 test('artwork preparation completes both unapproved drafts; review is explicit and hash bound',()=>{
  const state=mkdtempSync(join(tmpdir(),'saman-artwork-'));
@@ -85,4 +85,11 @@ test('failed media advances across bounded batches without losing the reviewed q
   writeFileSync(source,'new-source-photo');attempted.length=0;
   assert.throws(()=>nextArtwork(state,build),/No candidate completed/);assert.equal(attempted[0],'p0');
  } finally {rmSync(state,{recursive:true,force:true});}
+});
+
+test('long electronics headlines end at a complete product type',()=>{
+ assert.equal(productHeadline('12V ESP8266 ESP-01 2 Channel WiFi Relay Module For IOT Smart Home Phone APP Controller'),'12V ESP8266 ESP-01 2 Channel WiFi Relay Module');
+ assert.equal(productHeadline('ESP32-S3 WROOM1 Development Board 16MB Flash, 2MB PSRAM – AI Enhanced'),'ESP32-S3 WROOM1 Development Board');
+ assert.equal(productHeadline('Raspberry Pi Zero'),'Raspberry Pi Zero');
+ const fallback=productHeadline('A '.repeat(40));assert.ok(fallback.endsWith('…'));assert.ok(fallback.length<=60);
 });
