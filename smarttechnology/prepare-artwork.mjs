@@ -31,17 +31,19 @@ export function buildArtwork(state,id,briefPath,output,services={quote:freshQuot
  const networks=['facebook','instagram'].filter(n=>!ledger.intents.some(r=>r.product_id===id && r.network===n && (r.format??'feed')==='feed' && r.status!=='held'));
  if(!networks.length)throw new Error('Product already has publication intents; never prepare a repost.');
  const quote=services.quote(state,id),observation=read(join(state,'products.json')).products[id].source_observation;
- const backgroundPath=brief.background_path ?? workflow.daily.approved_backgrounds.at(-1);
+ const supplier=workflow.suppliers?.[observation.supplier_id ?? 'jibalzone'];
+ const backgroundPath=brief.background_path ?? supplier?.artwork?.background_path ?? workflow.daily.approved_backgrounds.at(-1);
  if(!workflow.daily.approved_backgrounds.includes(backgroundPath))throw new Error('Use an approved Luna background.');
  const background=privateFile(state,backgroundPath),logo=privateFile(state,workflow.approved_logo);
  const source=privateFile(state,observation.local_image);
- const plan=validatePoster({headline:brief.headline,subline:brief.subline,specifications:brief.specifications,cta:'پەیوەندیمان پێوە بکەن.',presentation:'catalogue',format:'feed',price:quote.sale_price});
+ const plan=validatePoster({headline:brief.headline,subline:brief.subline,specifications:brief.specifications,cta:'پەیوەندیمان پێوە بکەن.',presentation:supplier?.artwork?.presentation ?? 'catalogue',format:'feed',price:quote.sale_price});
  for(const spec of plan.specifications)if(/[,\n/]/.test(spec.value) || (spec.value.match(/\b\d+(?:\.\d+)?\s*(?:GB|TB|MB|[-‑ ]?cores?)\b/gi)??[]).length>1 || !observation.specifications.some(s=>s.label===(spec.source_label??spec.label) && s.value===spec.value))throw new Error('Specifications must exactly match verified source rows; do not select from variant lists.');
  const copy=[plan.headline,plan.subline,...networks.map(n=>brief.captions?.[n])];
  if(copy.some(x=>typeof x!=='string' || !x.trim() || x.length>2200 || /(?:IQD|USD|دینار|دۆلار|\$)/i.test(x) || observation.sku && x.toLowerCase().includes(observation.sku.toLowerCase())))throw new Error('Supply captions without private SKU codes or prices; the helper adds the fresh approved price.');
  mkdirSync(output,{mode:0o700});
  const planPath=join(output,'plan.json');save(planPath,plan);save(join(output,'quote.json'),quote);
- const isolation=services.prepare(source,logo,join(output,'scene.png'),background,brief.isolation??'auto');save(join(output,'isolation.json'),isolation);
+ const isolationMode=brief.isolation ?? supplier?.artwork?.isolation ?? 'auto';
+ const isolation=services.prepare(source,logo,join(output,'scene.png'),background,isolationMode);save(join(output,'isolation.json'),isolation);
  if(!Number.isFinite(isolation.cutout_width) || !Number.isFinite(isolation.cutout_height) || isolation.cutout_width<=0 || isolation.cutout_height<=0)throw new Error('Product isolation must report its actual cutout dimensions.');
  const enlargement=Math.min(940/isolation.cutout_width,460/isolation.cutout_height);
  if(enlargement>1.5) {
@@ -52,8 +54,8 @@ export function buildArtwork(state,id,briefPath,output,services={quote:freshQuot
  const paths={source,cutout:isolation.cutout,poster,plan:planPath,background,logo};
  const hashes=Object.fromEntries(Object.entries(paths).map(([k,p])=>[k,hash(p)]));
  const bundlePath=join(output,'bundle.json');
- const packages=networks.map(network=>({product_id:id,network,format:'feed',caption:`${brief.captions[network]}\n${quote.sale_price.amount.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} دینار — گەیاندن لەخۆدەگرێت.`,media_path:poster,media_review:{passed:false,sha256:hashes.poster,render_receipt:render},source_fingerprint:quote.source_fingerprint,sale_price:quote.sale_price,review_evidence:null,media_url:null,scheduled_at:null}));
- const bundle={brief_path:privateFile(state,briefPath),isolation:brief.isolation??'auto',observed_at:new Date().toISOString(),product_id:id,paths,hashes,packages,poster,bundle_path:bundlePath,requires_visual_review:true};
+ const packages=networks.map(network=>({product_id:id,network,format:'feed',caption:`${brief.captions[network]}\n${quote.sale_price.amount.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} دینار — ${quote.sale_price.delivery_included ? 'گەیاندن لەخۆدەگرێت.' : 'نرخی گەیاندن بە جیا دیاری دەکرێت.'}`,media_path:poster,media_review:{passed:false,sha256:hashes.poster,render_receipt:render},source_fingerprint:quote.source_fingerprint,sale_price:quote.sale_price,review_evidence:null,media_url:null,scheduled_at:null}));
+ const bundle={brief_path:privateFile(state,briefPath),isolation:isolationMode,observed_at:new Date().toISOString(),product_id:id,paths,hashes,packages,poster,bundle_path:bundlePath,requires_visual_review:true};
  save(bundlePath,bundle);
  const preparedPath=join(state,'source-checks/prepared-feed-packages.json');mkdirSync(dirname(preparedPath),{recursive:true,mode:0o700});
  const prior=existsSync(preparedPath)?read(preparedPath):{packages:[],holds:[]};
@@ -63,11 +65,11 @@ export function buildArtwork(state,id,briefPath,output,services={quote:freshQuot
 
 export function correctArtwork(state,bundlePath,build=buildArtwork) {
  state=realpathSync(state);bundlePath=privateFile(state,bundlePath);const bundle=read(bundlePath);
- if(bundle.isolation==='vision_refined')throw new Error('One mask correction was already attempted; keep the item held.');
+ if(['vision_refined','vision_center_refined'].includes(bundle.isolation))throw new Error('One mask correction was already attempted; keep the item held.');
  const original=bundle.brief_path ?? join(dirname(dirname(bundlePath)),basename(dirname(bundlePath))+'-brief.json');
  const brief=read(privateFile(state,original));
  const key=randomUUID(),parent=dirname(dirname(bundlePath)),briefPath=join(parent,key+'-brief.json');
- save(briefPath,{...brief,isolation:'vision_refined'});
+ save(briefPath,{...brief,isolation:bundle.isolation==='vision_center' ? 'vision_center_refined' : 'vision_refined'});
  return build(state,bundle.product_id,briefPath,join(parent,key));
 }
 
@@ -89,11 +91,13 @@ export function nextArtwork(state, build=buildArtwork) {
    if(/^(?:core[-‑ ]?\d+|\d+[-‑ ]?core)$/i.test(row.value) || specs.some(s=>s.label===label) || /[,\n/+]/.test(row.value) || row.label.length>30 || row.value.length>30 || !/\d/.test(row.value) || (row.value.match(/\b\d+(?:\.\d+)?\s*(?:GB|TB|MB|[-‑ ]?cores?)\b/gi)??[]).length>1)continue;
    specs.push(label===row.label ? row : {...row,label,source_label:row.label});if(specs.length===2)break;
   }
-  const headline=source.title.replaceAll(source.sku || '\0','').trim();
-  if(specs.length!==2 || !headline || headline.length>60)continue;
+  const electronics=workflow.suppliers?.[source.supplier_id]?.artwork?.presentation==='electronics';
+  const fullTitle=(source.public_title ?? source.title).replaceAll(source.sku || '\0','').replace(/#[A-Z]+\d*\b/g,'').trim();
+  const headline=electronics && fullTitle.length>60 ? fullTitle.slice(0,61).replace(/\s+\S*$/,'').trim() : fullTitle;
+  if((!electronics && specs.length!==2) || !headline || headline.length>60)continue;
   const parent=join(state,'source-checks/product-artwork',candidate.id);mkdirSync(parent,{recursive:true,mode:0o700});
   const key=randomUUID(),briefPath=join(parent,key+'-brief.json');
-  save(briefPath,{headline,subline:workflow.metricool_brand?.identity || workflow.metricool_brand?.name || headline,specifications:specs,captions:{facebook:headline+'\nپەیوەندیمان پێوە بکەن.',instagram:headline+'\nپەیوەندیمان پێوە بکەن.'}});
+  save(briefPath,{headline,subline:electronics ? 'SmartTechnology · Electronics' : workflow.metricool_brand?.identity || workflow.metricool_brand?.name || headline,specifications:specs,captions:{facebook:fullTitle+'\nپەیوەندیمان پێوە بکەن.',instagram:fullTitle+'\nپەیوەندیمان پێوە بکەن.'}});
   try{return build(state,candidate.id,briefPath,join(parent,key));}
   catch(error){
    errors.push({product_id:candidate.id,error:error.message});

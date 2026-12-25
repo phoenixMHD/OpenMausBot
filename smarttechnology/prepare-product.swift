@@ -175,7 +175,7 @@ do {
     let product: CGImage
     let isolationMethod: String
     let isolation = CommandLine.arguments.count == 6 ? CommandLine.arguments[5] : "auto"
-    guard ["auto","vision_refined"].contains(isolation) else { throw NSError(domain: "Unsupported isolation method", code: 1) }
+    guard ["auto","vision_refined","vision_center","vision_center_refined"].contains(isolation) else { throw NSError(domain: "Unsupported isolation method", code: 1) }
     if isolation == "auto", let catalogue = whiteCatalogueCutout(source) {
         product = catalogue
         isolationMethod = "border_connected_white_background"
@@ -183,23 +183,36 @@ do {
         let handler = VNImageRequestHandler(cgImage: source, options: [:])
         let request = VNGenerateForegroundInstanceMaskRequest()
         try handler.perform([request])
-        guard let observation = request.results?.first, observation.allInstances.count == 1 else { throw NSError(domain: "Product isolation needs one clear foreground object; hold for review", code: 1) }
-        let fullBuffer = try observation.generateMaskedImage(ofInstances: observation.allInstances, from: handler, croppedToInstancesExtent: false)
+        guard let observation = request.results?.first else { throw NSError(domain: "No foreground product found", code: 1) }
+        var instances = observation.allInstances
+        if isolation.hasPrefix("vision_center") {
+            let mask = observation.instanceMask
+            guard CVPixelBufferGetPixelFormatType(mask) == kCVPixelFormatType_OneComponent8 else { throw NSError(domain: "Unsupported product instance mask", code: 1) }
+            CVPixelBufferLockBaseAddress(mask, .readOnly)
+            let center = CVPixelBufferGetBaseAddress(mask)!.assumingMemoryBound(to: UInt8.self)[CVPixelBufferGetHeight(mask) / 2 * CVPixelBufferGetBytesPerRow(mask) + CVPixelBufferGetWidth(mask) / 2]
+            CVPixelBufferUnlockBaseAddress(mask, .readOnly)
+            guard center > 0, instances.contains(Int(center)) else { throw NSError(domain: "No unambiguous central product; hold this supplier flyer", code: 1) }
+            instances = IndexSet(integer: Int(center))
+        } else if instances.count != 1 {
+            throw NSError(domain: "Product isolation needs one clear foreground object; hold for review", code: 1)
+        }
+        let refining = isolation.hasSuffix("refined")
+        let fullBuffer = try observation.generateMaskedImage(ofInstances: instances, from: handler, croppedToInstancesExtent: false)
         let fullMask = CIImage(cvPixelBuffer: fullBuffer)
         let foreground = CIContext().createCGImage(fullMask, from: fullMask.extent)
-        if isolation == "vision_refined", let foreground, let guided = whiteCatalogueCutout(source, protecting: foreground) {
+        if refining, !isolation.hasPrefix("vision_center"), let foreground, let guided = whiteCatalogueCutout(source, protecting: foreground) {
             product = guided
             isolationMethod = "vision_guided_white_background"
         } else {
-            let buffer = try observation.generateMaskedImage(ofInstances: observation.allInstances, from: handler, croppedToInstancesExtent: true)
+            let buffer = try observation.generateMaskedImage(ofInstances: instances, from: handler, croppedToInstancesExtent: true)
             let originalCutout = CIImage(cvPixelBuffer: buffer)
             let alpha = originalCutout.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputGVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputBVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputAVector": CIVector(x: 0,y: 0,z: 0,w: 0), "inputBiasVector": CIVector(x: 0,y: 0,z: 0,w: 1)])
             let refined = alpha.applyingFilter("CIMorphologyMinimum", parameters: ["inputRadius": 1.5]).applyingFilter("CIGaussianBlur", parameters: ["inputRadius": 0.35])
             let refinedCutout = originalCutout.applyingFilter("CIBlendWithMask", parameters: ["inputMaskImage": refined, "inputBackgroundImage": CIImage(color: .clear).cropped(to: originalCutout.extent)]).cropped(to: originalCutout.extent)
-            let cutout = isolation == "vision_refined" ? refinedCutout : originalCutout
+            let cutout = refining ? refinedCutout : originalCutout
             guard let masked = CIContext().createCGImage(cutout, from: cutout.extent), masked.width >= 30, masked.height >= 30 else { throw NSError(domain: "Foreground product is too small", code: 1) }
             product = masked
-            isolationMethod = isolation == "vision_refined" ? "vision_refined_foreground_mask" : "vision_foreground_mask"
+            isolationMethod = isolation.hasPrefix("vision_center") ? isolation : (refining ? "vision_refined_foreground_mask" : "vision_foreground_mask")
         }
     }
     let cutoutPath = String(output.dropLast(4)) + "-cutout.png"

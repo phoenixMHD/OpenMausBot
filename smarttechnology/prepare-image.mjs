@@ -23,7 +23,7 @@ export function nativeMediaTool(filename, cache = join(homedir(), 'Library/Cache
 }
 
 export function prepareProductImage(image, logo, output, background, isolation = 'auto') {
-  if (!['auto','vision_refined'].includes(isolation)) throw new Error('Use auto or vision_refined isolation.');
+  if (!['auto','vision_refined','vision_center','vision_center_refined'].includes(isolation)) throw new Error('Use auto or vision_refined isolation; approved supplier flyers may use vision_center or vision_center_refined.');
   for (const path of [image, logo, ...(background ? [background] : [])]) {
     if (!['.png', '.jpg', '.jpeg', '.webp'].includes(extname(path).toLowerCase())) throw new Error('Use a PNG, JPEG or WebP image.');
     if (statSync(path).size > 20 * 1024 * 1024) throw new Error('Image exceeds 20 MiB.');

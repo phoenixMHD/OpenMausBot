@@ -25,6 +25,19 @@ class NativeRepurposeTests(unittest.TestCase):
         self.workflow['repurpose']['routes']['facebook_marketplace']['daily_limit'] = 0
         self.assertIsNone(native.marketplace_remaining(self.workflow, {'intents': []}, NOW))
 
+    def test_marketplace_supplier_allocation_is_independent(self):
+        self.workflow['supplier_daily_targets']={'jibalzone':1,'ecity':1}
+        self.workflow['repurpose']['routes']['facebook_marketplace']={'daily_limit':2}
+        self.product['source_observation']['url']='https://www.jibalzone.com/ku/product/laptop'
+        self.save()
+        ledger=daily.read_ledger(self.state)
+        product_id=self.product['id']
+        ledger['intents'].append({'id':'already-listed','network':'facebook','route':'facebook_marketplace','format':'marketplace','product_id':product_id,'status':'uncertain','created_at':NOW.isoformat()})
+        daily.atomic_json(self.state/'daily-ledger.json',ledger)
+        left=native.plan(self.state,NOW)['remaining_by_supplier']
+        self.assertEqual(left.get('jibalzone'),0)
+        self.assertEqual(left.get('ecity'),1)
+
     def test_stale_native_snapshot_requires_refresh_without_authorizing_a_send(self):
         self.accounts['facebook_story']['observed_at'] = '2000-01-01T00:00:00+00:00'
         self.save()

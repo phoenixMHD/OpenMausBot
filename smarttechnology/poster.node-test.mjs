@@ -9,6 +9,10 @@ const plan = { headline: 'MacBook Pro 16 / M5', subline: 'MGE44AB/A', cta: 'پە
   specifications: [{ label: 'ڕام', value: '24 GB' }, { label: 'بۆشایی هەڵگرتن', value: '1 TB' }, { label: 'ڕەنگ', value: 'زیوی' }],
   price: { amount: '6353999', currency: 'IQD', delivery_included: true } };
 
+test('electronics poster uses only available verified facts',()=>{assert.equal(validatePoster({...plan,presentation:'electronics',specifications:[]}).specifications.length,0);assert.throws(()=>validatePoster({...plan,presentation:'catalogue',specifications:[]}));});
+
+test('delivery-exclusive prices remain explicit',()=>{assert.equal(validatePoster({...plan,price:{...plan.price,delivery_included:false}}).price.delivery_included,false);});
+
 test('a poster accepts verified Sorani copy and the exact approved IQD price', () => {
   assert.equal(validatePoster(plan), plan);
   assert.equal(validatePoster({ ...plan, specifications: plan.specifications.slice(0, 2) }).specifications.length, 2);
@@ -16,8 +20,8 @@ test('a poster accepts verified Sorani copy and the exact approved IQD price', (
 
 test('ambiguous currency, unquoted delivery, overflow and multiline text are held', () => {
   assert.throws(() => validatePoster({ ...plan, format: 'reel' }), /feed or story/);
-  assert.throws(() => validatePoster({ ...plan, presentation: 'invented-angle' }), /studio or catalogue/);
-  for (const price of [{ ...plan.price, currency: 'USD' }, { ...plan.price, delivery_included: false }, { ...plan.price, amount: '6,353,999' }, { ...plan.price, amount: '9999999999999' }]) {
+  assert.throws(() => validatePoster({ ...plan, presentation: 'invented-angle' }), /studio, catalogue or electronics/);
+  for (const price of [{ ...plan.price, currency: 'USD' }, { ...plan.price, delivery_included: null }, { ...plan.price, amount: '6,353,999' }, { ...plan.price, amount: '9999999999999' }]) {
     assert.throws(() => validatePoster({ ...plan, price }), /approved whole-IQD/);
   }
   assert.throws(() => validatePoster({ ...plan, headline: 'One\nTwo' }), /short headline/);

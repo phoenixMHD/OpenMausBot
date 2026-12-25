@@ -6,13 +6,13 @@ import { pathToFileURL } from 'node:url';
 import { nativeMediaTool } from './prepare-image.mjs';
 
 export function validatePoster(plan) {
-  if (!['studio', 'catalogue'].includes(plan.presentation ?? 'studio')) throw new Error('Poster presentation must be studio or catalogue.');
+  if (!['studio', 'catalogue', 'electronics'].includes(plan.presentation ?? 'studio')) throw new Error('Poster presentation must be studio, catalogue or electronics.');
   if (!['feed', 'story'].includes(plan.format ?? 'feed')) throw new Error('Poster format must be feed or story.');
   const short = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/[\n\r\x00-\x1f]/.test(value);
   if (!short(plan.headline, 60) || !short(plan.subline, 70) || !short(plan.cta, 60)
-      || !Array.isArray(plan.specifications) || ![2, 3].includes(plan.specifications.length)
+      || !Array.isArray(plan.specifications) || !(plan.presentation === 'electronics' ? [0,1,2,3] : [2,3]).includes(plan.specifications.length)
       || plan.specifications.some(row => !short(row.label, 30) || !short(row.value, 30))) throw new Error('Use a short headline, descriptive subline, CTA and two or three verified specifications.');
-  if (!/^[1-9][0-9]{0,11}$/.test(plan.price?.amount ?? '') || plan.price.currency !== 'IQD' || plan.price.delivery_included !== true) throw new Error('Use the approved whole-IQD delivery-inclusive sale price.');
+  if (!/^[1-9][0-9]{0,11}$/.test(plan.price?.amount ?? '') || plan.price.currency !== 'IQD' || typeof plan.price.delivery_included !== 'boolean') throw new Error('Use the approved whole-IQD sale price with an explicit delivery policy.');
   return plan;
 }
 

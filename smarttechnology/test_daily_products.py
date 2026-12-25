@@ -57,6 +57,18 @@ class DailyProductsTests(unittest.TestCase):
         for name, obj in [('workflow', self.workflow), ('products', {'products': {'sku1': self.product}}), ('metricool', self.snapshot)]:
             (self.state / (name + '.json')).write_text(json.dumps(obj))
 
+    def test_ecity_messages_cannot_promise_included_delivery(self):
+        price={'amount':'18000','currency':'IQD','delivery_included':False}
+        for text in ['18,000 IQD with free delivery','١٨٬٠٠٠ دینار — گەیاندن لەخۆدەگرێت.', 'التوصيل مجاني']:
+            self.assertRaisesRegex(ValueError,'Delivery is quoted separately',daily.verify_reply_price,text,price)
+        daily.verify_reply_price('18,000 IQD. Delivery quoted separately.',price)
+
+    def test_supplier_pricing_is_scoped_and_delivery_separate(self):
+        self.workflow['pricing']['automation_rules'].insert(0,{'supplier_id':'ecity','currency':'IQD','min_source_price':'0','markup_percent':'20','delivery_included':False,'owner_approved':True})
+        obs={**self.product['source_observation'],'supplier_id':'ecity','url':'https://ecity-iq.com/p/board','selected_source_price':{'currency':'IQD','amount':'15000'}}
+        self.assertEqual(daily.sale_price(obs,self.workflow),{'amount':'18000','currency':'IQD','delivery_included':False})
+        self.assertRaises(ValueError,daily.sale_price,{**obs,'supplier_id':'jibalzone','url':'https://www.jibalzone.com/ku/product/board'},self.workflow)
+
     def test_inbox_report_saves_json_null_and_multilingual_text_without_touching_sends(self):
         report = {'observed_at': STAMP, 'coverage': {
             channel: {'status': 'checked', 'visible_rows': [
@@ -261,7 +273,7 @@ class DailyProductsTests(unittest.TestCase):
     def test_product_queue_prefers_in_stock_unposted_and_affordable_without_guessing_profit(self):
         cheaper = json.loads(json.dumps(self.product))
         cheaper['id'] = 'affordable'
-        cheaper['source_observation'].update(sku='SKU-2', selected_source_price={'amount': '100000', 'currency': 'IQD'})
+        cheaper['source_observation'].update(sku='SKU-2', url='https://www.jibalzone.com/ku/product/affordable', selected_source_price={'amount': '100000', 'currency': 'IQD'})
         sold_out = json.loads(json.dumps(cheaper))
         sold_out['id'] = 'soldout'
         sold_out['source_observation'].update(sku='SKU-3', availability='out_of_stock')

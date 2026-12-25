@@ -721,3 +721,47 @@ including published, failed and uncertain writes, while retaining history.
 Native plans expose refresh_required_routes when a previously eligible account
 needs a new browser observation. An expired snapshot does not mean zero
 eligible products; refresh it from the actual composer before selecting work.
+
+
+## Ecity electronics partner
+
+After the owner confirms photo/description reuse and pricing, apply the committed
+addition from the deployed Git checkout while all three workers are idle:
+
+```sh
+node smarttechnology/install-ecity.mjs http://127.0.0.1:18879 "/Users/gardeen-programming/Library/Application Support/SmartTechnology/Saman"
+```
+
+`ecity-supplier.json` holds the approved collection URLs, pricing, artwork and
+allocation. The procedure preserves accounts, model choices, schedules, existing
+supplier settings and ledgers. It saves a private before-state and refreshes only
+the existing staff skills and product-routine instructions. Its rerun does not
+multiply quotas or sources. It does not publish or mark a pilot passed.
+
+The combined target is 20 distinct products per Facebook and Instagram account,
+plus 20 Marketplace listings: ten JibalZone and ten Ecity in each lane. Native
+reservations enforce separate supplier allocations, including uncertain writes.
+The collection batch is six, interleaving suppliers rather than allowing the
+first catalogue to consume every fetch. Stock/variant/price refresh and actual
+visual review remain mandatory; these targets are not proof of publication.
+Ecity uses 20% markup for IQD products at any positive cost, delivery quoted
+separately. JibalZone retains its existing delivery-inclusive pricing threshold.
+Unsupported currencies and ambiguous variants stay held.
+
+Ecity's public server-rendered schema and exact product transfer state supply
+original product-linked images and facts. Public catalogue robots policies are
+checked per origin. Only explicitly linked media on the approved CDN are
+downloaded; no login, private endpoint, CAPTCHA bypass or request retry is used.
+Some supplier originals are flyers with decorative parts, old prices and logos.
+The supplier's explicit `vision_center` mode selects only the instance under the
+image center. Its one `vision_center_refined` correction can trim mask fringe.
+The unchanged source must still be compared with the cutout and poster: missing
+pins/accessories, residual logos/prices, white halos and obscured hardware are
+item holds. Ordinary suppliers retain their previous isolation methods.
+
+The separate electronics workbench asset is generated background artwork only;
+the product and SmartTechnology logo remain original pixels. Private outputs
+and business observations stay outside Git; this reusable background is tracked.
+Use `public_title` when available for a Marketplace title without shelf/SKU
+codes. Customer replies use the product's fresh delivery policy, not a global
+promise of included delivery. Existing in-review listings are never resubmitted.

@@ -66,14 +66,14 @@ do {
     let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[4]))
     guard data.count <= 16384, let plan = try JSONSerialization.jsonObject(with: data) as? [String: Any],
           let headline = plan["headline"] as? String, let subline = plan["subline"] as? String,
-          let specs = plan["specifications"] as? [[String: String]], [2, 3].contains(specs.count),
+          let specs = plan["specifications"] as? [[String: String]], (plan["presentation"] as? String == "electronics" ? (0...3).contains(specs.count) : [2, 3].contains(specs.count)),
           let price = plan["price"] as? [String: Any], let amount = price["amount"] as? String,
           let number = Decimal(string: amount), let cta = plan["cta"] as? String else { throw NSError(domain: "Invalid poster plan", code: 1) }
     let output = CommandLine.arguments[5]
     guard !FileManager.default.fileExists(atPath: output),
           let context = CGContext(data: nil, width: 1080, height: 1350, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw NSError(domain: "Use a new output path", code: 1) }
     let presentation = plan["presentation"] as? String ?? "studio"
-    guard ["studio", "catalogue"].contains(presentation) else { throw NSError(domain: "Invalid presentation", code: 1) }
+    guard ["studio", "catalogue", "electronics"].contains(presentation) else { throw NSError(domain: "Invalid presentation", code: 1) }
     let stage = presentation == "catalogue" ? background.cropping(to: CGRect(x: 0, y: 0, width: background.width, height: max(1, background.height / 2))) ?? background : background
     let scale = max(1080 / CGFloat(stage.width), 1350 / CGFloat(stage.height))
     context.interpolationQuality = .high
@@ -83,7 +83,7 @@ do {
     context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 1350), end: CGPoint(x: 0, y: 970), options: [])
     let productScale = min(940 / CGFloat(product.width), 460 / CGFloat(product.height))
     let rect = CGRect(x: (1080 - CGFloat(product.width) * productScale) / 2, y: 450, width: CGFloat(product.width) * productScale, height: CGFloat(product.height) * productScale)
-    if presentation == "studio" {
+    if presentation != "catalogue" {
         context.saveGState()
         context.setShadow(offset: .zero, blur: 25, color: CGColor(gray: 0, alpha: 0.6))
         context.setFillColor(CGColor(gray: 0, alpha: 0.2))
@@ -95,19 +95,19 @@ do {
     NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
     try text(headline, CGRect(x: 65, y: 1140, width: 950, height: 110), 80, true)
     try text(subline, CGRect(x: 90, y: 1080, width: 900, height: 45), 26)
-    let boxWidth = (950 - CGFloat(specs.count - 1) * 25) / CGFloat(specs.count)
+    let boxWidth = (950 - CGFloat(specs.count - 1) * 25) / CGFloat(max(1, specs.count))
     for (index, spec) in specs.enumerated() {
         let x = 65 + CGFloat(index) * (boxWidth + 25)
         let box = NSBezierPath(roundedRect: CGRect(x: x, y: 925, width: boxWidth, height: 125), xRadius: 20, yRadius: 20)
         NSColor(calibratedWhite: 0.08, alpha: 0.62).setFill(); box.fill()
-        NSColor(calibratedRed: 0.77, green: 0.63, blue: 1, alpha: 0.6).setStroke(); box.lineWidth = 1.5; box.stroke()
+        (presentation == "electronics" ? NSColor(calibratedRed: 0.1, green: 0.95, blue: 0.85, alpha: 0.7) : NSColor(calibratedRed: 0.77, green: 0.63, blue: 1, alpha: 0.6)).setStroke(); box.lineWidth = 1.5; box.stroke()
         try text(spec["label"] ?? "", CGRect(x: x + 15, y: 990, width: boxWidth - 30, height: 45), 30)
         try text(spec["value"] ?? "", CGRect(x: x + 15, y: 937, width: boxWidth - 30, height: 55), 40, true)
     }
     let formatter = NumberFormatter(); formatter.locale = Locale(identifier: "en_US"); formatter.numberStyle = .decimal; formatter.maximumFractionDigits = 0
     let displayed = formatter.string(from: NSDecimalNumber(decimal: number))!
     try text(displayed + " دینار", CGRect(x: 85, y: 160, width: 760, height: 90), 63, true)
-    try text("گەیاندن لەخۆ دەگرێت", CGRect(x: 85, y: 113, width: 760, height: 48), 31)
+    try text(price["delivery_included"] as? Bool == true ? "گەیاندن لەخۆ دەگرێت" : "نرخی گەیاندن بە جیا دیاری دەکرێت", CGRect(x: 85, y: 113, width: 760, height: 48), 31)
     try text(cta, CGRect(x: 85, y: 54, width: 760, height: 55), 35, true)
     let brandPlate = NSBezierPath(roundedRect: CGRect(x: 860, y: 55, width: 180, height: 180), xRadius: 22, yRadius: 22)
     NSColor(calibratedWhite: 0.015, alpha: 0.94).setFill(); brandPlate.fill()

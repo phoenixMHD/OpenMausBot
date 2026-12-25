@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 from collect_products import atomic_json, collect
+from supplier_policy import supplier_id, supplier_hold, same_product
 
 
 RESERVED = {'uncertain', 'scheduled', 'published', 'awaiting_native_verification'}
@@ -45,6 +46,8 @@ def validate_background_removal(state, media, review):
 def source_fingerprint(observation):
     fields = ['url', 'sku', 'title', 'specifications', 'condition', 'availability', 'selected_source_price', 'image_url', 'local_image']
     stable = {key: observation.get(key) for key in fields}
+    for key in ['public_title', 'supplier_variant_id']:
+        if observation.get(key): stable[key] = observation[key]
     return hashlib.sha256(json.dumps(stable, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -86,6 +89,10 @@ def verify_inbox_source(message, inbox):
 
 
 def verify_reply_price(text, price):
+    if price.get('delivery_included') is False:
+        compact = re.sub(r'\s+', '', text.casefold())
+        if any(claim in compact for claim in ['گەیاندنلەخۆدەگرێت', 'گەیاندنلەخۆیدەگرێت', 'گەیاندنبەخۆڕایی', 'التوصيلمجاني', 'التوصيلمجاناً', 'freedelivery', 'freeshipping', 'deliveryincluded', 'shippingincluded']):
+            raise ValueError('Delivery is quoted separately for this product; do not promise included/free delivery')
     number = r'\d+(?:[,٬،]\d+)*(?:\.\d+)?'
     currency = r'IQD|USD|دینار|دينار|دولار|\$'
     names = {'IQD': 'IQD', 'دینار': 'IQD', 'دينار': 'IQD', 'USD': 'USD', 'دولار': 'USD', '$': 'USD'}
@@ -192,14 +199,15 @@ def sale_price(observation, workflow):
     price = observation.get('selected_source_price') or {}
     amount = Decimal(price.get('amount', '0'))
     for rule in workflow.get('pricing', {}).get('automation_rules', []):
-        if (rule.get('owner_approved') is True and rule.get('currency') == price.get('currency')
+        scoped = rule.get('supplier_id') == supplier_id(observation) if rule.get('supplier_id') else supplier_id(observation) != 'ecity'
+        if (rule.get('owner_approved') is True and scoped and rule.get('currency') == price.get('currency')
                 and amount >= Decimal(str(rule['min_source_price']))
                 and (rule.get('max_source_price') is None or amount < Decimal(str(rule['max_source_price'])))):
             markup = Decimal(str(rule['markup_percent']))
-            if not 20 <= markup <= 30 or amount <= 0 or price['currency'] != 'IQD' or rule.get('delivery_included') is not True:
-                raise ValueError('Pricing needs an explicit supported IQD delivery-inclusive rule')
+            if not 20 <= markup <= 30 or amount <= 0 or price['currency'] != 'IQD' or type(rule.get('delivery_included')) is not bool:
+                raise ValueError('Pricing needs an explicit supported IQD rule with a delivery policy')
             total = (amount * (1 + markup / 100)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
-            return {'amount': str(total), 'currency': price['currency'], 'delivery_included': True}
+            return {'amount': str(total), 'currency': price['currency'], 'delivery_included': rule['delivery_included']}
     raise ValueError('No approved pricing rule for this source price')
 
 
@@ -328,6 +336,9 @@ def allowance(snapshot, ledger, now):
 
 def product_hold(row, workflow, now):
     obs = row['source_observation']
+    source_hold = supplier_hold(obs, workflow)
+    if source_hold:
+        return source_hold
     if not recent(obs.get('observed_at'), now, 15):
         return 'Source stock and price need a fresh check (15 minutes)'
     if obs.get('holds') or obs.get('availability') != 'in_stock' or not obs.get('condition'):
@@ -614,10 +625,11 @@ def plan(state, now):
         results[row['network']][row['status']] += 1
     sales = load(state / 'sales.json', {'status': 'unknown_until_owner_confirmed', 'enquiries': [], 'orders': []})
     products = []
-    for row in load(state / 'products.json', {'products': {}})['products'].values():
+    catalog = load(state / 'products.json', {'products': {}})['products']
+    for row in catalog.values():
         obs = row['source_observation']
         used = {r['network'] for r in ledger['intents'] if r.get('format', 'feed') == 'feed'
-            and r['status'] != 'held' and (r.get('product_id') == row['id'] or r.get('sku') == obs.get('sku'))}
+            and r['status'] != 'held' and same_product(obs, row['id'], r, catalog)}
         unposted = [n for n in networks if isinstance(n, str) and n not in used]
         commercials = {'sale_price': None, 'markup_amount': None, 'net_profit': None,
                        'profit_status': 'delivery_and_actual_costs_unconfirmed'}
@@ -668,12 +680,13 @@ def reserve(state, package, now, pilot=False):
         holds = readiness(workflow, snapshot, now)
         if holds:
             raise ValueError('; '.join(holds))
-        row = load(state / 'products.json')['products'][package['product_id']]
+        catalog = load(state / 'products.json')['products']
+        row = catalog[package['product_id']]
         network = package['network']
         if network not in {'facebook', 'instagram'}:
             raise ValueError('Daily feed publishing currently accepts Facebook and Instagram; other networks need format acceptance')
         obs = row['source_observation']
-        if any(r['network'] == network and r['status'] != 'held' and (r.get('product_id') == row['id'] or r.get('sku') == obs.get('sku')) for r in ledger['intents']):
+        if any(r['network'] == network and r['status'] != 'held' and same_product(obs, row['id'], r, catalog) for r in ledger['intents']):
             raise ValueError('Product already has a publication intent on this network; reconcile it, never retry automatically')
         hold = product_hold(row, workflow, now)
         if hold:

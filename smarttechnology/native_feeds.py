@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import daily_products as daily
 from collect_products import atomic_json, collect
 from native_repurpose import native_url
+from supplier_policy import remaining_by_supplier, supplier_id, same_product
 
 
 def account_matches(workflow, evidence):
@@ -94,6 +95,7 @@ def plan(state, now):
         if not passed_pilot(state, n):
             holds.append(n + ': native scheduling/publication pilot pending')
     left = remaining(state, now)
+    supplier_left = {n: remaining_by_supplier(workflow, daily.read_ledger(state), daily.load(state / 'products.json')['products'], now, n) for n in left}
     maximum = workflow.get('daily', {}).get('max_products_per_slot', 1)
     if type(maximum) is not int or not 1 <= maximum <= workflow['new_products_per_day']:
         raise ValueError('Choose a positive per-slot product limit within the daily target')
@@ -101,7 +103,7 @@ def plan(state, now):
     preparation_pairs = min(maximum, (max(left.values()) + slots_left - 1) // slots_left) if workflow['daily'].get('enabled') is True else 0
     pairs = preparation_pairs if not holds else 0
     return {**result, 'provider': 'meta', 'holds': holds, 'remaining_by_network': left,
-        'allowance_today': sum(left.values()) if not holds else 0,
+        'allowance_today': sum(left.values()) if not holds else 0, 'remaining_by_supplier': supplier_left,
         'daily_product_target': workflow['new_products_per_day'], 'product_pairs_this_slot': pairs, 'preparation_product_pairs_this_slot': preparation_pairs, 'metricool_slots_consumed': 0}
 
 
@@ -118,10 +120,7 @@ def reserve(state, package, now, pilot=False):
         product = products[package['product_id']]; obs = product['source_observation']
         ledger = daily.read_ledger(state)
         for old in ledger['intents']:
-            prior_obs = products.get(old.get('product_id'), {}).get('source_observation', {})
-            same = (old.get('product_id') == product['id']
-                or bool(obs.get('sku')) and old.get('sku') == obs['sku']
-                or old.get('source_url', prior_obs.get('url')) == obs['url'])
+            same = same_product(obs, product['id'], old, products)
             if old['network'] == network and old.get('format', 'feed') == 'feed' and old['status'] != 'held' and same:
                 raise ValueError('Product already has a publication intent; never repost or retry it on another provider')
         route = workflow['daily'].get('meta', {})
@@ -135,6 +134,8 @@ def reserve(state, package, now, pilot=False):
                 raise ValueError('No unused owner-authorized native scheduling pilot')
         elif not passed_pilot(state, network):
             raise ValueError('Native scheduling/publication pilot has not passed')
+        supplier_left = remaining_by_supplier(workflow, ledger, products, now, network)
+        if supplier_left and supplier_left.get(supplier_id(obs), 0) < 1: raise ValueError('Supplier daily allocation is exhausted')
         if remaining(state, now)[network] < 1: raise ValueError('Daily distinct-product allowance is exhausted')
         hold = daily.product_hold(product, workflow, now)
         if hold: raise ValueError(hold)
@@ -148,6 +149,7 @@ def reserve(state, package, now, pilot=False):
         daily.validate_background_removal(state, path, package['media_review'])
         if package.get('format') != 'feed' or not package.get('caption', '').strip() or len(package['caption']) > 2200:
             raise ValueError('A reviewed image-feed caption is required')
+        daily.verify_reply_price(package['caption'], package['sale_price'])
         stamp = datetime.fromisoformat(package['scheduled_at'])
         if stamp.tzinfo is None or stamp.astimezone(ZoneInfo('Asia/Baghdad')).date() != now.astimezone(ZoneInfo('Asia/Baghdad')).date() or not 1200 <= (stamp-now).total_seconds() <= 1800:
             raise ValueError('Schedule 20–30 minutes ahead today after fresh source verification')

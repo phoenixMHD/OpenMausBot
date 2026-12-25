@@ -2,6 +2,8 @@ import argparse
 import json
 from pathlib import Path
 from daily_products import sale_price
+from supplier_policy import supplier_id, supplier_hold, same_product, remaining_by_supplier
+from datetime import datetime, timezone
 
 
 def employee_context(state, role, candidate_limit=12):
@@ -17,9 +19,7 @@ def employee_context(state, role, candidate_limit=12):
         obs = item.get('source_observation', {})
         return any(r.get('format', 'feed') == 'feed' and r['status'] != 'held'
                    and (network is None or r.get('network') == network)
-                   and (r.get('product_id') == item.get('id')
-                        or bool(obs.get('sku')) and r.get('sku') == obs['sku']
-                        or bool(obs.get('url')) and r.get('source_url') == obs['url'])
+                   and same_product(obs, item.get('id'), r, products.get('products', {}))
                    for r in ledger.get('intents', []))
 
     items = products.get('products', []) if isinstance(products, dict) else products
@@ -38,6 +38,8 @@ def employee_context(state, role, candidate_limit=12):
         'platforms': workflow.get('platforms'),
         'publication_provider': workflow['daily'].get('provider', 'metricool'),
         'daily_product_target': workflow.get('new_products_per_day'),
+        'supplier_daily_targets': workflow.get('supplier_daily_targets', {}),
+        'suppliers': workflow.get('suppliers', {}),
         'publishing_identity': workflow.get('inbox', {}).get('verified_identity') if workflow['daily'].get('provider') == 'meta' else None,
         'inbox': workflow.get('inbox'),
         'specialists': workflow.get('specialists'),
@@ -64,7 +66,7 @@ def employee_context(state, role, candidate_limit=12):
             if item.get('id') in held:
                 continue
             obs = item.get('source_observation', {})
-            if obs.get('holds') or obs.get('availability') != 'in_stock' or obs.get('condition') != 'new':
+            if supplier_hold(obs, workflow) or obs.get('holds') or obs.get('availability') != 'in_stock' or obs.get('condition') != 'new':
                 continue
             used = feed_used(item)
             if used:
@@ -73,7 +75,7 @@ def employee_context(state, role, candidate_limit=12):
                 price = sale_price(obs, workflow)
             except (ValueError, KeyError):
                 continue
-            candidates.append({'id': item['id'], 'title': obs.get('title'),
+            candidates.append({'id': item['id'], 'supplier_id': supplier_id(obs), 'title': obs.get('title'),
                                'sale_price_requires_fresh_quote': price,
                                'specifications': obs.get('specifications', []),
                                'source_observed_at': obs.get('observed_at')})
@@ -86,6 +88,11 @@ def employee_context(state, role, candidate_limit=12):
                     approved.append(review.get('product_id'))
         candidates.sort(key=lambda c: c.get('source_observed_at') or '', reverse=True)
         candidates.sort(key=lambda c: c['id'] not in approved)
+        supplier_left = {n: remaining_by_supplier(workflow, ledger, by_id, datetime.now(timezone.utc), n) for n in ['facebook', 'instagram']}
+        if workflow.get('supplier_daily_targets'):
+            candidates = [c for c in candidates if any(supplier_left[n].get(c['supplier_id'], 0) for n in supplier_left)]
+            candidates.sort(key=lambda c: -max(supplier_left[n].get(c['supplier_id'], 0) for n in supplier_left))
+        result['remaining_by_supplier'] = supplier_left
         result['preparation_candidates'] = candidates[:candidate_limit] if candidate_limit is not None else candidates
         result['candidate_policy'] = 'Saved eligible unposted candidates only; refresh their exact quote before artwork. Empty candidates require discovery, not a held/out-of-stock product.'
     if role == 'publisher':

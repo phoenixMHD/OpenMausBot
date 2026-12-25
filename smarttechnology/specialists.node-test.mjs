@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launchVerificationServer, runControlOmb } from '../scripts/control-omb.ts';
 import { configureSpecialists, specialistDailyPrompt, customerCarePrompt, nativeDailyPrompt } from './specialists.mjs';
+import { refreshSupplierInstructions } from './install-ecity.mjs';
 import { browserSessionId } from '../server/browser-engine.ts';
 
 test('specialist setup preserves the saved session, business rules, other staff and rerun identity', { timeout: 90000 }, async () => {
@@ -26,6 +27,10 @@ test('specialist setup preserves the saved session, business rules, other staff 
     writeFileSync(join(folder,'daily-ledger.json'),'["unchanged history"]');
     const one=await configureSpecialists(fixture.info.url,folder);
     const two=await configureSpecialists(fixture.info.url,folder);
+    const refreshed=await refreshSupplierInstructions(fixture.info.url,folder);
+    assert.equal(refreshed.schedules_and_profiles_preserved,true);
+    assert.ok(refreshed.refreshed_skills.includes('smarttechnology-team-lead'));
+    assert.match((await api('bots/'+one.workers.publisher+'/skills/product-publisher')).text,/Ecity electronics partner/);
     assert.deepEqual(one.workers,two.workers);
     assert.equal(one.browser_session,browserSessionId(saman.id,''));
     const bots=(await api('bots?messages=0')).bots;

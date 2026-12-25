@@ -8,7 +8,8 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from collect_products import atomic_json, collect
-from daily_products import load, locked, product_hold, read_ledger, recent, sale_price, sha256, source_fingerprint, validate_background_removal
+from supplier_policy import remaining_by_supplier, supplier_id, same_product
+from daily_products import load, locked, product_hold, read_ledger, recent, sale_price, sha256, source_fingerprint, validate_background_removal, verify_reply_price
 
 
 ROUTES = {'facebook_story': ('facebook', 'story'), 'instagram_story': ('instagram', 'story'),
@@ -100,6 +101,7 @@ def plan(state, now):
     remaining = marketplace_remaining(workflow, ledger, now)
     accounts = load(state / 'native-accounts.json', {})
     products = load(state / 'products.json', {'products': {}})['products']
+    supplier_left = remaining_by_supplier(workflow, ledger, products, now, 'facebook', 'marketplace')
     for parent in ledger['intents']:
         if parent.get('format', 'feed') != 'feed' or parent['status'] != 'published' or parent.get('product_id') not in products:
             continue
@@ -119,15 +121,18 @@ def plan(state, now):
                 hold = 'Native format pilot pending'
             if key == 'facebook_marketplace' and not remaining:
                 hold = 'Marketplace daily capacity exhausted or not configured'
+            if key == 'facebook_marketplace' and supplier_left and supplier_left.get(supplier_id(products[parent['product_id']]['source_observation']), 0) < 1:
+                hold = 'Supplier daily Marketplace allocation is exhausted'
             jobs.append({'product_id': parent['product_id'], 'parent_intent_id': parent['id'], 'route': key,
                 'format': format, 'status': existing['status'] if existing else 'pending', 'hold': hold})
-    return {'refresh_required_routes': sorted(refresh_required),
+    return {'remaining_by_supplier': supplier_left, 'refresh_required_routes': sorted(refresh_required),
         'remaining_by_route': {'facebook_marketplace': remaining},
         'jobs': jobs, 'pending_jobs': [job for job in jobs if job['status'] == 'pending'
         and (job['route'] != 'facebook_marketplace' or remaining)
         and workflow.get('repurpose', {}).get('enabled') is True
         and workflow.get('repurpose', {}).get('routes', {}).get(job['route'], {}).get('enabled') is True
-        and not workflow.get('repurpose', {}).get('routes', {}).get(job['route'], {}).get('hold')],
+        and not workflow.get('repurpose', {}).get('routes', {}).get(job['route'], {}).get('hold')
+        and job.get('hold') != 'Supplier daily Marketplace allocation is exhausted'],
         'publishes': False, 'metricool_slots_consumed': 0}
 
 
@@ -146,11 +151,15 @@ def reserve(state, package, now, pilot=False):
         ledger = read_ledger(state)
         if key == 'facebook_marketplace' and not marketplace_remaining(workflow, ledger, now):
             raise ValueError('Marketplace daily capacity exhausted or not configured')
-        product = load(state / 'products.json')['products'][package['product_id']]
+        products = load(state / 'products.json')['products']
+        product = products[package['product_id']]
         obs, route = product['source_observation'], workflow['repurpose']['routes'][key]
+        supplier_left = remaining_by_supplier(workflow, ledger, products, now, network, format)
+        if format == 'marketplace' and supplier_left and supplier_left.get(supplier_id(obs), 0) < 1:
+            raise ValueError('Supplier daily Marketplace allocation is exhausted')
         parent = parent_feed(ledger, product['id'], network, package['parent_intent_id'])
         if any(row.get('route') == key and row['status'] != 'held'
-                and (row.get('product_id') == product['id'] or row.get('sku') == obs.get('sku')) for row in ledger['intents']):
+                and same_product(obs, product['id'], row, products) for row in ledger['intents']):
             raise ValueError('Product already has a native intent here; reconcile it, never automatically resend')
         if pilot:
             if route.get('pilot_authorized') is not True or any(row.get('route') == key and row.get('pilot') for row in ledger['intents']):
@@ -162,6 +171,8 @@ def reserve(state, package, now, pilot=False):
             raise ValueError(hold)
         if package.get('source_fingerprint') != source_fingerprint(obs) or package.get('sale_price') != sale_price(obs, workflow):
             raise ValueError('Source or sale price changed; rebuild this derivative')
+        verify_reply_price(package.get('caption', ''), package['sale_price'])
+        verify_reply_price(package.get('listing', {}).get('description', ''), package['sale_price'])
         media = Path(package['media_path']).resolve()
         review = package.get('media_review', {})
         if (not media.is_relative_to(state.resolve()) or not media.is_file() or media.stat().st_size > 20 * 1024 * 1024
@@ -179,7 +190,7 @@ def reserve(state, package, now, pilot=False):
             if signature != b'\x89PNG\r\n\x1a\n' and signature[:3] != b'\xff\xd8\xff':
                 raise ValueError('Marketplace image must be a reviewed PNG or JPEG')
             listing = package.get('listing', {})
-            if (listing.get('title') != obs.get('title') or listing.get('condition') != obs.get('condition')
+            if (listing.get('title') != obs.get('public_title', obs.get('title')) or listing.get('condition') != obs.get('condition')
                     or not listing.get('category') or not listing.get('description') or not route.get('location')
                     or listing.get('location') != route['location']):
                 raise ValueError('Marketplace listing needs source title/condition, native category, approved location and description')

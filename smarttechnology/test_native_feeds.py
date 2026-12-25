@@ -45,6 +45,33 @@ class NativeFeedTests(unittest.TestCase):
             'scheduled_at':'2026-12-17T12:25:00+03:00','media_path':str(self.image),
             'media_review':{'passed':True,'sha256':daily.sha256(self.image),'render_receipt':self.render_receipt()},
             'source_fingerprint':daily.source_fingerprint(obs),'sale_price':daily.sale_price(obs,self.workflow)}
+    def test_ecity_accepts_its_scoped_price_without_false_cross_supplier_duplicates(self):
+        self.workflow['new_products_per_day']=20
+        self.workflow['supplier_daily_targets']={'jibalzone':10,'ecity':10}
+        self.workflow['suppliers']={'ecity':{'enabled':True,'asset_reuse_permission':{'status':'owner_confirmed'}}}
+        self.workflow['pricing']['automation_rules'].insert(0,{'supplier_id':'ecity','owner_approved':True,'currency':'IQD','min_source_price':'0','markup_percent':'20','delivery_included':False})
+        self.products['11']['source_observation'].update(url='https://ecity-iq.com/p/board',sku='SKU0',supplier_id='ecity',selected_source_price={'amount':'15000','currency':'IQD'})
+        self.save()
+        ledger=daily.read_ledger(self.state);ledger['intents'].append({'id':'jibal-old','product_id':'0','sku':'SKU0','network':'facebook','status':'published','scheduled_at':NOW.isoformat()})
+        daily.atomic_json(self.state/'daily-ledger.json',ledger)
+        package=self.package('11');package['caption']='18,000 IQD. Free delivery'
+        with self.assertRaisesRegex(ValueError,'Delivery is quoted separately'):native.reserve(self.state,package,NOW)
+        package['caption']='18,000 IQD. Delivery quoted separately.'
+        self.assertEqual(native.reserve(self.state,package,NOW)['sale_price']['delivery_included'],False)
+        with self.assertRaisesRegex(ValueError,'already has a publication intent'):native.reserve(self.state,package,NOW)
+
+    def test_each_supplier_keeps_its_own_daily_allocation(self):
+        self.workflow['new_products_per_day']=20
+        self.workflow['supplier_daily_targets']={'jibalzone':10,'ecity':10}
+        self.products['11']['source_observation']['url']='https://ecity-iq.com/p/board'
+        self.save()
+        ledger=daily.read_ledger(self.state)
+        ledger['intents'] += [{'id':'used'+str(i),'network':'facebook','product_id':str(i),'status':'scheduled','scheduled_at':NOW.isoformat()} for i in range(10)]
+        daily.atomic_json(self.state/'daily-ledger.json',ledger)
+        self.assertEqual(native.plan(self.state,NOW)['remaining_by_supplier']['facebook'],{'jibalzone':0,'ecity':10})
+        with self.assertRaisesRegex(ValueError,'Supplier daily'):
+            native.reserve(self.state,self.package('10'),NOW)
+
     def test_catch_up_batch_is_bounded_and_does_not_change_daily_capacity(self):
         self.workflow['daily']['max_products_per_slot']=3
         self.save()

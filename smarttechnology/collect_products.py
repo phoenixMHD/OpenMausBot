@@ -7,13 +7,15 @@ import json
 import os
 import re
 import tempfile
+import subprocess
+from itertools import zip_longest
 import time
 import urllib.request
 from datetime import datetime, timezone
 from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import parse_qs, urldefrag, urljoin, urlsplit
+from urllib.parse import quote, parse_qs, urldefrag, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
 AGENT = "SmartTechnologyProductResearch/1.0"
@@ -23,12 +25,12 @@ def checked_url(url):
     parts = urlsplit(url)
     if (
         parts.scheme != "https"
-        or parts.hostname != "www.jibalzone.com"
+        or parts.hostname not in {"www.jibalzone.com", "ecity-iq.com", "media.otek.io"}
         or parts.port not in (None, 443)
         or parts.username
         or parts.password
     ):
-        raise ValueError("Only the approved public JibalZone HTTPS source is supported")
+        raise ValueError("Only approved public supplier HTTPS sources are supported")
     return urldefrag(url)[0]
 
 
@@ -57,6 +59,18 @@ def read_response(response, clock=time.monotonic):
 def read_url(url):
     checked_url(url)
     time.sleep(0.75)
+    if urlsplit(url).hostname in {'ecity-iq.com', 'media.otek.io'}:
+        result = subprocess.run(['curl', '--fail', '--silent', '--show-error', '--max-time', '25',
+            '--max-filesize', str(20 * 1024 * 1024), '--proto', '=https', '--globoff', '--dump-header', '-', quote(url, safe=':/?&=%+@')],
+            capture_output=True, timeout=30)
+        if result.returncode: raise OSError('Supplier HTTP request failed: ' + result.stderr.decode()[-300:])
+        header, body = result.stdout.split(b'\r\n\r\n', 1)
+        if header.startswith(b'HTTP/1.1 200 Connection established'):
+            header, body = body.split(b'\r\n\r\n', 1)
+        status = int(header.splitlines()[0].split()[1])
+        if status != 200 or len(body) > 20 * 1024 * 1024: raise ValueError('Supplier response must be bounded HTTP 200')
+        mime = next((h.split(b':',1)[1].decode().strip().split(';')[0] for h in header.splitlines() if h.lower().startswith(b'content-type:')), '')
+        return body, mime
     request = urllib.request.Request(url, headers={"User-Agent": AGENT})
     with urllib.request.build_opener(PublicRedirect()).open(request, timeout=10) as response:
         return read_response(response), response.headers.get_content_type()
@@ -160,7 +174,9 @@ def discover(html, collection):
             url = checked_url(urljoin(collection, link))
         except ValueError:
             continue
-        if urlsplit(url).path.startswith("/ku/product/") and url not in result:
+        if (urlsplit(url).hostname == urlsplit(collection).hostname and
+                urlsplit(url).path.startswith('/p/' if urlsplit(collection).hostname == 'ecity-iq.com' else '/ku/product/')
+                and url not in result):
             result.append(url)
     return result
 
@@ -175,6 +191,9 @@ def amount(value):
 
 def parse_product(html, url):
     checked_url(url)
+    if urlsplit(url).hostname == 'ecity-iq.com':
+        from ecity_products import parse_product as parse_ecity
+        return parse_ecity(html, url)
     parser = ProductHTML()
     if len(html) > 2 * 1024 * 1024:
         raise ValueError("Product HTML exceeds 2 MiB")
@@ -324,12 +343,17 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
         cached = known.get(refresh_url, {})
         if refresh_url and cached.get("collection_url") in {s["url"] for s in sources}:
             sources = [s for s in sources if s["url"] == cached["collection_url"]]
-        robots = RobotFileParser()
-        robots.parse(fetch("https://www.jibalzone.com/robots.txt")[0].decode("utf-8").splitlines())
+        policies = {}
+        def permitted(url):
+            host = urlsplit(checked_url(url)).hostname
+            if host not in policies:
+                robots = RobotFileParser()
+                robots.parse(fetch('https://' + host + '/robots.txt')[0].decode('utf-8').splitlines())
+                policies[host] = robots
+            return policies[host].can_fetch(AGENT, url)
 
         def page(url):
-            checked_url(url)
-            if not robots.can_fetch(AGENT, url):
+            if not permitted(url):
                 raise ValueError("Supplier robots policy disallows this URL")
             return fetch(url)
 
@@ -339,7 +363,8 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
         candidates = {}
         for source in sources:
             collection = checked_url(source["url"])
-            if not urlsplit(collection).path.startswith("/ku/collection/"):
+            if not (urlsplit(collection).hostname == 'www.jibalzone.com' and urlsplit(collection).path.startswith('/ku/collection/')
+                    or urlsplit(collection).hostname == 'ecity-iq.com' and urlsplit(collection).path.startswith('/c/')):
                 raise ValueError("Use an approved collection URL")
             queued, visited = [collection], set()
             hint = cached.get("collection_page")
@@ -356,8 +381,6 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
                 if current in visited:
                     continue
                 visited.add(current)
-                if not robots.can_fetch(AGENT, current):
-                    raise ValueError("Supplier robots policy disallows this URL")
                 try:
                     raw, content_type = page(current)
                     if content_type != "text/html":
@@ -386,11 +409,16 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
                         queued.append(candidate)
             if refresh_url in candidates:
                 break
+        if not candidates and errors and all('robots policy disallows' in e['error'] for e in errors):
+            raise ValueError('Supplier robots policy disallows all configured collections')
         ledger_file = state / "daily-ledger.json"
         intents = json.loads(ledger_file.read_text()).get("intents", []) if ledger_file.exists() else []
         used_ids = {r.get("product_id") for r in intents if r.get("format", "feed") == "feed" and r["status"] != "held"}
         used_urls = {r["source_observation"]["url"] for r in catalog["products"].values() if r.get("id") in used_ids}
         links = sorted(candidates, key=lambda url: (url in known, url in used_urls, known.get(url, {}).get("observed_at", "")))
+        groups = {}
+        for link in links: groups.setdefault(urlsplit(link).hostname, []).append(link)
+        links = [link for batch in zip_longest(*groups.values()) for link in batch if link]
         if refresh_url:
             if checked_url(refresh_url) not in candidates:
                 raise ValueError("Refresh product is absent from the approved collection")
@@ -421,7 +449,7 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
                 elif observation["image_url"]:
                     for image_url in observation['image_candidates']:
                         try:
-                            data, mime = page(image_url)
+                            data, mime = fetch(image_url) if urlsplit(image_url).hostname == 'media.otek.io' else page(image_url)
                             extensions = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
                             if mime not in extensions or not (
                                 data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n"))
@@ -444,7 +472,7 @@ def collect(state, max_products, fetch=read_url, refresh_url=None):
                         observation["holds"].append("source_image_unavailable")
                 select_source_price(observation, policy)
                 key = hashlib.sha256(
-                    ("jibalzone:" + (observation["sku"] or url)).encode()
+                    (observation.get("supplier_id", "jibalzone") + ":" + (observation["sku"] or url)).encode()
                 ).hexdigest()[:24]
                 previous = catalog["products"].get(key, {})
                 added += not bool(previous)

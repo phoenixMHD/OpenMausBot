@@ -1,0 +1,33 @@
+{
+  "id": "ecity",
+  "name": "Ecity — المدينة الالكترونية",
+  "daily_target": 10,
+  "asset_reuse_permission": {
+    "status": "owner_confirmed",
+    "photos": true,
+    "descriptions": true
+  },
+  "collection_urls": [
+    "https://ecity-iq.com/c/cnc-machine",
+    "https://ecity-iq.com/c/raspberry-pi-board",
+    "https://ecity-iq.com/c/esp-board",
+    "https://ecity-iq.com/c/wireless-switch-controller",
+    "https://ecity-iq.com/c/relay-board",
+    "https://ecity-iq.com/c/raspberry-pi-accessories"
+  ],
+  "pricing_rule": {
+    "supplier_id": "ecity",
+    "currency": "IQD",
+    "min_source_price": "0",
+    "markup_percent": "20",
+    "delivery_included": false,
+    "owner_approved": true
+  },
+  "artwork": {
+    "presentation": "electronics",
+    "background_asset": "assets/ecity-workbench.jpg",
+    "style": "Dark navy and teal electronics engineering workbench; exact isolated source product; original SmartTechnology logo; no invented accessories, certifications or specifications",
+    "isolation": "vision_center"
+  },
+  "discovery_batch": 6
+}
