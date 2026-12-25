@@ -81,9 +81,7 @@ export function nextArtwork(state, build=buildArtwork) {
  const workflow=read(join(state,'workflow.json')),products=read(join(state,'products.json')).products;
  const errors=[];
  const prepared=join(state,'source-checks/prepared-feed-packages.json');
- const held=new Set(existsSync(prepared) ? (read(prepared).holds??[]).map(h=>h.product_id) : []);
  for(const candidate of candidates) {
-  if(held.has(candidate.id))continue;
   const source=products[candidate.id].source_observation;
   const specs=[];
   for(const row of source.specifications??[]) {
@@ -101,9 +99,14 @@ export function nextArtwork(state, build=buildArtwork) {
   try{return build(state,candidate.id,briefPath,join(parent,key));}
   catch(error){
    errors.push({product_id:candidate.id,error:error.message});
-   if(error.code==='insufficient_source_resolution') {
+   if(error.code==='insufficient_source_resolution' || /^(?:Product isolation held:|Poster held:)/.test(error.message)) {
     const prior=existsSync(prepared)?read(prepared):{packages:[],holds:[]};
-    save(prepared,{...prior,observed_at:new Date().toISOString(),holds:[...(prior.holds??[]).filter(h=>h.product_id!==candidate.id),{product_id:candidate.id,code:error.code,reason:error.message,evidence_path:error.evidence_path}]});
+    const current=read(join(state,'products.json')).products[candidate.id].source_observation;
+    const image=current.local_image && existsSync(current.local_image) ? privateFile(state,current.local_image) : null;
+    const evidence=join(parent,key+'-failure.json');
+    const failure={product_id:candidate.id,code:error.code ?? 'artwork_preparation_failed',reason:error.message,evidence_path:error.evidence_path ?? evidence,brief_path:briefPath,source_image_sha256:image ? hash(image) : null};
+    save(evidence,{...failure,observed_at:new Date().toISOString()});
+    save(prepared,{...prior,observed_at:new Date().toISOString(),holds:[...(prior.holds??[]).filter(h=>h.product_id!==candidate.id),failure]});
    }
    if(errors.length===3)break;
   }

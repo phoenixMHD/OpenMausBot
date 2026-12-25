@@ -314,12 +314,16 @@ def atomic_json(path, value):
     os.replace(name, path)
 
 
-def collect(state, max_products, fetch=read_url, refresh_url=None):
+def collect(state, max_products, fetch=read_url, refresh_url=None, supplier=None):
     if not 1 <= max_products <= 20:
         raise ValueError("Choose an explicit batch of 1–20 products")
     state = Path(state)
     workflow = json.loads((state / "workflow.json").read_text())
     sources = workflow.get("supplier_sources", [])
+    if supplier:
+        from supplier_policy import supplier_id
+        sources = [source for source in sources if supplier_id({'url': source['url']}) == supplier]
+        if not sources: raise ValueError('Choose a configured supplier')
     if not sources:
         raise ValueError("No owner-approved supplier source is configured")
     with (state / "collector.lock").open("a") as lock:
@@ -519,6 +523,7 @@ if __name__ == "__main__":
         default=Path.home() / "Library/Application Support/SmartTechnology/Saman",
     )
     parser.add_argument("--max-products", type=int, required=True)
+    parser.add_argument("--supplier", help="Collect only this configured supplier ID, preserving the shared catalogue and history")
     parser.add_argument("--refresh-url", help="Recheck one product from the approved collection before publication")
     args = parser.parse_args()
-    print(json.dumps(collect(args.state, args.max_products, refresh_url=args.refresh_url), ensure_ascii=False))
+    print(json.dumps(collect(args.state, args.max_products, refresh_url=args.refresh_url, supplier=args.supplier), ensure_ascii=False))

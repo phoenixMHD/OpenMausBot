@@ -765,3 +765,13 @@ and business observations stay outside Git; this reusable background is tracked.
 Use `public_title` when available for a Marketplace title without shelf/SKU
 codes. Customer replies use the product's fresh delivery policy, not a global
 promise of included delivery. Existing in-review listings are never resubmitted.
+
+
+For a supplier-specific shortfall, use the same locked collector, for example
+`python3 smarttechnology/collect_products.py --state PRIVATE_STATE --supplier ecity --max-products 20`.
+The manager context reports discovery deficits per supplier even when the other
+partner has a large queue. Local isolation/render failures are retained as
+item holds with actual evidence and source-image hashes. Repeated bounded calls
+advance past unchanged failed images; only a changed source image makes those
+preparation failures eligible for a fresh attempt. A visual-review rejection
+still needs its normal correction/review; it is not silently cleared.

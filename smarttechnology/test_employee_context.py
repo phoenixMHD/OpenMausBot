@@ -68,6 +68,17 @@ class EmployeeContextTest(unittest.TestCase):
             self.assertEqual(employee_context(state,'manager')['preparation_candidates'][0]['id'],'12')
             self.assertEqual(len(employee_context(state,'manager',candidate_limit=None)['preparation_candidates']),13)
 
+    def test_a_large_old_supplier_queue_does_not_hide_missing_ecity_stock(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state=Path(folder)
+            w={'daily':{'script':'/repo/daily_products.py'},'supplier_daily_targets':{'jibalzone':10,'ecity':10},'pricing':{'automation_rules':[{'owner_approved':True,'currency':'IQD','min_source_price':100000,'markup_percent':20,'delivery_included':True}]}}
+            (state/'workflow.json').write_text(json.dumps(w))
+            rows={str(i):{'id':str(i),'source_observation':{'url':'https://www.jibalzone.com/ku/product/'+str(i),'sku':str(i),'title':'Product','availability':'in_stock','condition':'new','holds':[],'selected_source_price':{'amount':'200000','currency':'IQD'}}} for i in range(15)}
+            (state/'products.json').write_text(json.dumps({'products':rows}))
+            context=employee_context(state,'manager')
+            self.assertEqual(context['discovery_needed_suppliers'],['ecity'])
+            self.assertEqual(context['available_candidates_by_supplier'],{'jibalzone':15,'ecity':0})
+
     def test_missing_configuration_is_an_error_not_an_empty_success(self):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(FileNotFoundError):

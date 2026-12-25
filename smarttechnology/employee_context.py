@@ -1,7 +1,7 @@
 import argparse
 import json
 from pathlib import Path
-from daily_products import sale_price
+from daily_products import sale_price, sha256
 from supplier_policy import supplier_id, supplier_hold, same_product, remaining_by_supplier
 from datetime import datetime, timezone
 
@@ -61,7 +61,15 @@ def employee_context(state, role, candidate_limit=12):
             and Path(row.get('bundle_path', '')).resolve().is_relative_to(state)
             and Path(row.get('bundle_path', '')).is_file()]
         candidates = []
-        held = {h.get('product_id') for h in prepared.get('holds', [])}
+        held = set()
+        for hold in prepared.get('holds', []):
+            source = by_id.get(hold.get('product_id'), {}).get('source_observation', {})
+            image = Path(source.get('local_image', ''))
+            if (hold.get('code') in {'artwork_preparation_failed', 'insufficient_source_resolution'} and hold.get('source_image_sha256')
+                    and image.resolve().is_relative_to(state) and image.is_file()
+                    and sha256(image) != hold['source_image_sha256']):
+                continue
+            held.add(hold.get('product_id'))
         for item in items:
             if item.get('id') in held:
                 continue
@@ -93,6 +101,9 @@ def employee_context(state, role, candidate_limit=12):
             candidates = [c for c in candidates if any(supplier_left[n].get(c['supplier_id'], 0) for n in supplier_left)]
             candidates.sort(key=lambda c: -max(supplier_left[n].get(c['supplier_id'], 0) for n in supplier_left))
         result['remaining_by_supplier'] = supplier_left
+        available = {key: sum(c['supplier_id'] == key for c in candidates) for key in workflow.get('supplier_daily_targets', {})}
+        result['discovery_needed_suppliers'] = [key for key in available if available[key] < max(supplier_left[n].get(key, 0) for n in supplier_left)]
+        result['available_candidates_by_supplier'] = available
         result['preparation_candidates'] = candidates[:candidate_limit] if candidate_limit is not None else candidates
         result['candidate_policy'] = 'Saved eligible unposted candidates only; refresh their exact quote before artwork. Empty candidates require discovery, not a held/out-of-stock product.'
     if role == 'publisher':

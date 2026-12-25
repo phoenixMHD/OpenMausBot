@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,writeFileSync,readFileSync,rmSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {buildArtwork,approveArtwork,nextArtwork,correctArtwork} from './prepare-artwork.mjs';
@@ -63,5 +63,26 @@ test('artwork preparation completes both unapproved drafts; review is explicit a
   writeFileSync(join(state,'daily-ledger.json'),JSON.stringify({intents:[{product_id:'p',network:'facebook',status:'published'},{product_id:'p',network:'instagram',status:'uncertain'}]}));
   assert.throws(()=>buildArtwork(state,'p',brief,join(state,'repost'),services),/never prepare a repost/);
   writeFileSync(result.poster,'changed');assert.throws(()=>approveArtwork(state,result.bundle_path,review),/changed/);
+ } finally {rmSync(state,{recursive:true,force:true});}
+});
+
+test('failed media advances across bounded batches without losing the reviewed queue',()=>{
+ const state=mkdtempSync(join(tmpdir(),'saman-media-progress-'));
+ try {
+  const source=join(state,'source.jpg');writeFileSync(source,'original-source');
+  writeFileSync(join(state,'workflow.json'),JSON.stringify({daily:{script:'/repo/daily_products.py'},pricing:{automation_rules:[{owner_approved:true,currency:'IQD',min_source_price:100000,markup_percent:20,delivery_included:true}]}}));
+  const products=Object.fromEntries([0,1,2,3].map(i=>['p'+i,{id:'p'+i,source_observation:{sku:'SKU'+i,url:'https://www.jibalzone.com/ku/product/p'+i,title:'Product '+i,availability:'in_stock',condition:'new',holds:[],local_image:source,selected_source_price:{amount:'100000',currency:'IQD'},specifications:[{label:'RAM',value:'8 GB'},{label:'Storage',value:'256 GB'}]}}]));
+  writeFileSync(join(state,'products.json'),JSON.stringify({products}));writeFileSync(join(state,'daily-ledger.json'),JSON.stringify({intents:[]}));
+  const queued=join(state,'source-checks');mkdirSync(queued);const saved=join(queued,'prepared-feed-packages.json');
+  writeFileSync(saved,JSON.stringify({packages:[{product_id:'ready',network:'facebook'}],holds:[],pending_reviews:[{product_id:'pending',bundle_path:'keep'}]}));
+  const attempted=[];
+  const build=(_state,id)=>{attempted.push(id);if(id!=='p3')throw new Error('Poster held: Product background removal is required');return {product_id:id};};
+  assert.throws(()=>nextArtwork(state,build),/No candidate completed/);
+  assert.deepEqual(attempted,['p0','p1','p2']);
+  assert.equal(nextArtwork(state,build).product_id,'p3');assert.deepEqual(attempted,['p0','p1','p2','p3']);
+  const result=JSON.parse(readFileSync(saved));assert.equal(result.holds.length,3);assert.deepEqual(result.packages,[{product_id:'ready',network:'facebook'}]);assert.equal(result.pending_reviews[0].product_id,'pending');
+  assert.equal(JSON.parse(readFileSync(join(state,'daily-ledger.json'))).intents.length,0);
+  writeFileSync(source,'new-source-photo');attempted.length=0;
+  assert.throws(()=>nextArtwork(state,build),/No candidate completed/);assert.equal(attempted[0],'p0');
  } finally {rmSync(state,{recursive:true,force:true});}
 });

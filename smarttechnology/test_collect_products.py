@@ -197,6 +197,18 @@ class CollectorTests(unittest.TestCase):
         )
         self.assertFalse(collector.parse_product(bad, URL)["prices"])
 
+    def test_supplier_selection_does_not_fetch_another_catalogue(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state=Path(folder);ecity='https://ecity-iq.com/c/esp-board';calls=[]
+            (state/'workflow.json').write_text(json.dumps({'supplier_sources':[{'url':COLLECTION},{'url':ecity}]}))
+            def fetch(url):
+                calls.append(url)
+                if url.endswith('robots.txt'):return b'User-agent: *\nAllow: /','text/plain'
+                return b'<html></html>','text/html'
+            collector.collect(state,1,fetch=fetch,supplier='ecity')
+            self.assertEqual(calls,['https://ecity-iq.com/robots.txt',ecity])
+            self.assertRaisesRegex(ValueError,'configured supplier',collector.collect,state,1,fetch=fetch,supplier='unknown')
+
     def test_urls_and_robots_are_respected(self):
         for url in [
             "http://www.jibalzone.com/ku/product/a",
