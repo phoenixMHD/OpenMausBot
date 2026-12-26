@@ -124,7 +124,11 @@ def plan(state, now):
             if key == 'facebook_marketplace' and supplier_left and supplier_left.get(supplier_id(products[parent['product_id']]['source_observation']), 0) < 1:
                 hold = 'Supplier daily Marketplace allocation is exhausted'
             job = {'product_id': parent['product_id'], 'parent_intent_id': parent['id'], 'route': key,
-                'format': format, 'status': existing['status'] if existing else 'pending', 'hold': hold}
+                'format': format, 'status': existing['status'] if existing else 'pending', 'hold': hold,
+                'existing_intent_id': existing['id'] if existing else None,
+                'submission_state': existing['status'] if existing else 'not_submitted',
+                'next_action': ('prepare_review_and_reserve' if existing is None else
+                                'already_recorded' if existing['status'] in {'published', 'failed'} else 'reconcile_only')}
             if format == 'marketplace':
                 paths = {'source': products[parent['product_id']]['source_observation'].get('local_image'),
                     'poster': parent.get('media_path'),
@@ -138,7 +142,7 @@ def plan(state, now):
             jobs.append(job)
     return {'remaining_by_supplier': supplier_left, 'refresh_required_routes': sorted(refresh_required),
         'remaining_by_route': {'facebook_marketplace': remaining},
-        'jobs': jobs, 'pending_jobs': [job for job in jobs if job['status'] == 'pending'
+        'jobs': jobs, 'pending_jobs': [job for job in jobs if job['existing_intent_id'] is None
         and (job['route'] != 'facebook_marketplace' or remaining)
         and workflow.get('repurpose', {}).get('enabled') is True
         and workflow.get('repurpose', {}).get('routes', {}).get(job['route'], {}).get('enabled') is True

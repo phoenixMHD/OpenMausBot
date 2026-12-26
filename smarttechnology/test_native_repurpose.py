@@ -248,6 +248,27 @@ class NativeRepurposeTests(unittest.TestCase):
         self.assertEqual(report['jobs'][0]['route'], 'facebook_story')
         self.assertEqual(len(daily.read_ledger(self.state)['intents']), 1)
 
+    def test_planned_candidate_is_explicitly_unsubmitted_not_a_send_intent(self):
+        job=next(j for j in native.plan(self.state,NOW)['jobs'] if j['route']=='facebook_marketplace')
+        self.assertIsNone(job['existing_intent_id'])
+        self.assertEqual(job['submission_state'],'not_submitted')
+        self.assertEqual(job['next_action'],'prepare_review_and_reserve')
+
+    def test_existing_uncertain_or_legacy_pending_intent_never_becomes_a_new_candidate(self):
+        self.workflow['repurpose']['routes']['facebook_marketplace']={'enabled':True,'daily_limit':20}
+        self.save()
+        for status in ['uncertain','pending']:
+            ledger=daily.read_ledger(self.state)
+            ledger['intents']=[r for r in ledger['intents'] if r.get('route')!='facebook_marketplace']
+            ledger['intents'].append({'id':'existing-listing','product_id':self.product['id'],
+                'network':'facebook','route':'facebook_marketplace','status':status,'created_at':NOW.isoformat()})
+            daily.atomic_json(self.state/'daily-ledger.json',ledger)
+            report=native.plan(self.state,NOW)
+            job=next(j for j in report['jobs'] if j['route']=='facebook_marketplace')
+            self.assertEqual(job['existing_intent_id'],'existing-listing')
+            self.assertEqual(job['next_action'],'reconcile_only')
+            self.assertFalse(any(j['route']=='facebook_marketplace' for j in report['pending_jobs']))
+
 
 if __name__ == '__main__':
     unittest.main()
