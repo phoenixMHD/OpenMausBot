@@ -62,7 +62,10 @@ def employee_context(state, role, candidate_limit=12):
             and Path(row.get('bundle_path', '')).is_file()]
         candidates = []
         held = set()
+        preparation_revision = sha256(Path(__file__).with_name('prepare-product.swift'))
         for hold in prepared.get('holds', []):
+            if hold.get('code') == 'artwork_preparation_failed' and hold.get('preparation_revision') != preparation_revision:
+                continue
             source = by_id.get(hold.get('product_id'), {}).get('source_observation', {})
             image = Path(source.get('local_image', ''))
             if (hold.get('code') in {'artwork_preparation_failed', 'insufficient_source_resolution'} and hold.get('source_image_sha256')

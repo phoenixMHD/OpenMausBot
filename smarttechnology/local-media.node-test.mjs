@@ -1,10 +1,46 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import { spawnSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareProductImage } from './prepare-image.mjs';
+
+test('central masks tolerate a product hole and preserve transparent margins without accepting opaque photos', {skip:process.platform!=='darwin',timeout:60000},()=>{
+ const folder=mkdtempSync(join(tmpdir(),'saman-mask-'));
+ try {
+  const functions=readFileSync(new URL('./prepare-product.swift',import.meta.url),'utf8').split('\ndo {')[0];
+  const fixture=join(folder,'main.swift');
+  writeFileSync(fixture,functions+`
+var labels=[UInt8](repeating:0,count:10000)
+for y in 25..<75 {for x in 25..<75 {labels[y*100+x]=1}}
+labels[50*100+50]=0
+precondition(centralInstance(labels,width:100,height:100,rowBytes:100)==1)
+for y in 30..<70 {for x in 30..<50 {labels[y*100+x]=2}}
+precondition(centralInstance(labels,width:100,height:100,rowBytes:100)==nil)
+let width=120,height=100
+var pixels=[UInt8](repeating:0,count:width*height*4)
+for y in 5..<85 {for x in 40..<80 {let i=(y*width+x)*4;pixels[i]=40;pixels[i+1]=80;pixels[i+2]=120;pixels[i+3]=255}}
+func make(_ bytes:[UInt8])->CGImage {
+ let provider=CGDataProvider(data:Data(bytes) as CFData)!
+ return CGImage(width:width,height:height,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent)!
+}
+let trimmed=try trimmedForeground(make(pixels))
+precondition(trimmed.width==46 && trimmed.height==86)
+var result=[UInt8](repeating:0,count:trimmed.width*trimmed.height*4),unchanged=0
+result.withUnsafeMutableBytes { bytes in
+ let context=CGContext(data:bytes.baseAddress,width:trimmed.width,height:trimmed.height,bitsPerComponent:8,bytesPerRow:trimmed.width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)!
+ context.draw(trimmed,in:CGRect(x:0,y:0,width:trimmed.width,height:trimmed.height));let data=bytes.bindMemory(to:UInt8.self)
+ for i in stride(from:0,to:data.count,by:4) {if data[i]==40 && data[i+1]==80 && data[i+2]==120 && data[i+3]==255 {unchanged+=1}}
+}
+precondition(unchanged==3200)
+do { _ = try trimmedForeground(make([UInt8](repeating:255,count:pixels.count)));fatalError("Opaque source was accepted") } catch {}
+print("mask and opacity checks passed")
+`);
+  const result=spawnSync('swift',[fixture],{encoding:'utf8',timeout:60000});
+  assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/checks passed/);
+ } finally {rmSync(folder,{recursive:true,force:true});}
+});
 
 test('concurrent cold native compilation exposes only complete executables', {skip:process.platform!=='darwin',timeout:120000},async()=>{
  const folder=mkdtempSync(join(tmpdir(),'saman-compiler-')),source=join(folder,'fixture.swift'),cache=join(folder,'cache');

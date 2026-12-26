@@ -165,6 +165,49 @@ func whiteCatalogueCutout(_ source: CGImage, protecting foreground: CGImage? = n
 
 func colour(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor { CGColor(red: r, green: g, blue: b, alpha: a) }
 
+func centralInstance(_ labels: [UInt8], width: Int, height: Int, rowBytes: Int) -> Int? {
+    var counts = [UInt8: Int]()
+    let xs = width * 3 / 10..<width * 7 / 10, ys = height * 3 / 10..<height * 7 / 10
+    for y in ys { for x in xs {
+        let label = labels[y * rowBytes + x]
+        if label > 0 { counts[label, default: 0] += 1 }
+    } }
+    let ranked = counts.sorted { $0.value > $1.value }
+    guard let best = ranked.first, best.value * 5 >= xs.count * ys.count,
+            ranked.count == 1 || best.value >= ranked[1].value * 2 else { return nil }
+    return Int(best.key)
+}
+
+func trimmedForeground(_ source: CGImage) throws -> CGImage {
+    let width = source.width, height = source.height
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    let bounds = pixels.withUnsafeMutableBytes { bytes -> CGRect? in
+        guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return nil }
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let data = bytes.bindMemory(to: UInt8.self)
+        var transparent = 0, transparentBorder = 0, border = 0, foreground = 0
+        var minX = width, minY = height, maxX = -1, maxY = -1
+        for y in 0..<height { for x in 0..<width {
+            let alpha = data[(y * width + x) * 4 + 3]
+            if alpha <= 8 { transparent += 1 }
+            if alpha >= 247 { foreground += 1 }
+            if alpha > 8 { minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y) }
+            if x == 0 || y == 0 || x == width - 1 || y == height - 1 {
+                border += 1
+                if alpha <= 8 { transparentBorder += 1 }
+            }
+        } }
+        guard foreground > 0, transparent * 50 >= width * height, transparentBorder * 2 >= border,
+                maxX - minX >= 29, maxY - minY >= 29 else { return nil }
+        let margin = CGFloat(max(3, Int(ceil(Double(max(width, height)) * 0.01))))
+        return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+            .insetBy(dx: -margin, dy: -margin).intersection(CGRect(x: 0, y: 0, width: width, height: height))
+    }
+    guard let bounds, let result = source.cropping(to: bounds) else { throw NSError(domain: "Foreground mask lacks verified transparent source background", code: 1) }
+    return result
+}
+
 
 do {
     guard [5,6].contains(CommandLine.arguments.count) else { throw NSError(domain: "Usage: product-image SOURCE LOGO NEW_OUTPUT.png BACKGROUND", code: 1) }
@@ -189,10 +232,11 @@ do {
             let mask = observation.instanceMask
             guard CVPixelBufferGetPixelFormatType(mask) == kCVPixelFormatType_OneComponent8 else { throw NSError(domain: "Unsupported product instance mask", code: 1) }
             CVPixelBufferLockBaseAddress(mask, .readOnly)
-            let center = CVPixelBufferGetBaseAddress(mask)!.assumingMemoryBound(to: UInt8.self)[CVPixelBufferGetHeight(mask) / 2 * CVPixelBufferGetBytesPerRow(mask) + CVPixelBufferGetWidth(mask) / 2]
+            let labels = Array(UnsafeBufferPointer(start: CVPixelBufferGetBaseAddress(mask)!.assumingMemoryBound(to: UInt8.self), count: CVPixelBufferGetHeight(mask) * CVPixelBufferGetBytesPerRow(mask)))
+            let center = centralInstance(labels, width: CVPixelBufferGetWidth(mask), height: CVPixelBufferGetHeight(mask), rowBytes: CVPixelBufferGetBytesPerRow(mask))
             CVPixelBufferUnlockBaseAddress(mask, .readOnly)
-            guard center > 0, instances.contains(Int(center)) else { throw NSError(domain: "No unambiguous central product; hold this supplier flyer", code: 1) }
-            instances = IndexSet(integer: Int(center))
+            guard let center, instances.contains(center) else { throw NSError(domain: "No unambiguous central product; hold this supplier flyer", code: 1) }
+            instances = IndexSet(integer: center)
         } else if instances.count != 1 {
             throw NSError(domain: "Product isolation needs one clear foreground object; hold for review", code: 1)
         }
@@ -204,14 +248,13 @@ do {
             product = guided
             isolationMethod = "vision_guided_white_background"
         } else {
-            let buffer = try observation.generateMaskedImage(ofInstances: instances, from: handler, croppedToInstancesExtent: true)
-            let originalCutout = CIImage(cvPixelBuffer: buffer)
+            let originalCutout = fullMask
             let alpha = originalCutout.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputGVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputBVector": CIVector(x: 0,y: 0,z: 0,w: 1), "inputAVector": CIVector(x: 0,y: 0,z: 0,w: 0), "inputBiasVector": CIVector(x: 0,y: 0,z: 0,w: 1)])
             let refined = alpha.applyingFilter("CIMorphologyMinimum", parameters: ["inputRadius": 1.5]).applyingFilter("CIGaussianBlur", parameters: ["inputRadius": 0.35])
             let refinedCutout = originalCutout.applyingFilter("CIBlendWithMask", parameters: ["inputMaskImage": refined, "inputBackgroundImage": CIImage(color: .clear).cropped(to: originalCutout.extent)]).cropped(to: originalCutout.extent)
             let cutout = refining ? refinedCutout : originalCutout
             guard let masked = CIContext().createCGImage(cutout, from: cutout.extent), masked.width >= 30, masked.height >= 30 else { throw NSError(domain: "Foreground product is too small", code: 1) }
-            product = masked
+            product = try trimmedForeground(masked)
             isolationMethod = isolation.hasPrefix("vision_center") ? isolation : (refining ? "vision_refined_foreground_mask" : "vision_foreground_mask")
         }
     }

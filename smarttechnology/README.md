@@ -784,3 +784,9 @@ this operational batching does not reduce the daily supplier allocations.
 Technical headlines end at a complete product type when possible. A copy-only
 failure gets one new brief/build/review, preserving the accepted isolation mode,
 rather than another mask correction with the same bad headline.
+
+### Artwork and batch recovery
+
+`prepare-artwork.mjs batch STATE [1|2]` resumes qualified pending reviews before preparing distinct products; it never approves images or submits posts. Each bundle still requires the original source/cutout/poster hash-bound visual review. Fatal preparation holds include the actual native mask source hash, so a new mask implementation can retry a technical failure once without erasing history. Visual-rejection and resolution holds are unchanged. Vision masks are checked for real transparency on the original source extent before trimming; opaque photos cannot gain acceptance from artificial padding. Central flyer selection requires a dominant central instance rather than one centre pixel.
+
+Native Meta work uses at most two reviewed pairs per handoff, keeps per-destination durable reservations and reuses still-fresh account evidence. Verified numeric typing plus Tab sets hours/minutes directly; read back the actual date, aria-valuenow and destination before reserving. Under-review listings and uncertain sends remain reserved and are reconciled by exact native URL without resubmission. These changes improve throughput but do not prove twenty daily publications until native receipts confirm it.

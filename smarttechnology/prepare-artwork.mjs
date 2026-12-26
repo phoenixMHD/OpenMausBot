@@ -82,11 +82,30 @@ export function productHeadline(title) {
  return title.slice(0,58).replace(/\s+\S*$/,'').trim()+'…';
 }
 
-export function nextArtwork(state, build=buildArtwork) {
- state=realpathSync(state);
+function preparationContext(state) {
  const context=spawnSync('python3',[fileURLToPath(new URL('./employee_context.py',import.meta.url)),'--state',state,'--role','manager','--all-candidates'],{encoding:'utf8',timeout:15000,maxBuffer:1024*1024});
  if(context.status!==0)throw new Error(`Could not load qualified preparation candidates: ${context.error?.message ?? context.stderr.slice(-600)}`);
- const candidates=JSON.parse(context.stdout).preparation_candidates;
+ return JSON.parse(context.stdout);
+}
+
+export function prepareArtworkBatch(state,count=2,build=buildArtwork) {
+ if(!Number.isInteger(count) || count<1 || count>2)throw new Error('Prepare one or two products per local batch.');
+ state=realpathSync(state);
+ const context=preparationContext(state);
+ if(context.prepared_packages.length)return {bundles:[],ready_packages:context.prepared_packages,errors:[]};
+ const bundles=context.pending_artwork.slice(0,count).map(row=>read(privateFile(state,row.bundle_path)));
+ const excluded=new Set(context.pending_artwork.map(row=>row.product_id)),errors=[];
+ for(let attempt=0;bundles.length<count && attempt<count;attempt++) {
+  try {
+   const bundle=nextArtwork(state,build,excluded);bundles.push(bundle);excluded.add(bundle.product_id);
+  } catch(error) {errors.push(error.message);}
+ }
+ return {bundles,ready_packages:[],errors};
+}
+
+export function nextArtwork(state, build=buildArtwork, excluded=new Set()) {
+ state=realpathSync(state);
+ const candidates=preparationContext(state).preparation_candidates.filter(row=>!excluded.has(row.id));
  const workflow=read(join(state,'workflow.json')),products=read(join(state,'products.json')).products;
  const errors=[];
  const prepared=join(state,'source-checks/prepared-feed-packages.json');
@@ -113,7 +132,7 @@ export function nextArtwork(state, build=buildArtwork) {
     const current=read(join(state,'products.json')).products[candidate.id].source_observation;
     const image=current.local_image && existsSync(current.local_image) ? privateFile(state,current.local_image) : null;
     const evidence=join(parent,key+'-failure.json');
-    const failure={product_id:candidate.id,code:error.code ?? 'artwork_preparation_failed',reason:error.message,evidence_path:error.evidence_path ?? evidence,brief_path:briefPath,source_image_sha256:image ? hash(image) : null};
+    const failure={product_id:candidate.id,code:error.code ?? 'artwork_preparation_failed',preparation_revision:hash(fileURLToPath(new URL('./prepare-product.swift',import.meta.url))),reason:error.message,evidence_path:error.evidence_path ?? evidence,brief_path:briefPath,source_image_sha256:image ? hash(image) : null};
     save(evidence,{...failure,observed_at:new Date().toISOString()});
     save(prepared,{...prior,observed_at:new Date().toISOString(),holds:[...(prior.holds??[]).filter(h=>h.product_id!==candidate.id),failure]});
    }
@@ -148,9 +167,10 @@ export function approveArtwork(state,bundlePath,review) {
 
 if(process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
  const [mode,state,...args]=process.argv.slice(2);
- if(mode==='--help'){console.log('correct STATE BUNDLE.json | next STATE | build STATE PRODUCT_ID BRIEF.json NEW_DIRECTORY | approve STATE BUNDLE.json VISUAL_REVIEW.json\nBrief schema: '+JSON.stringify({headline:'SHORT_PRODUCT_NAME',subline:'SHORT_DESCRIPTION',specifications:[{label:'EXACT_SOURCE_LABEL',value:'EXACT_SOURCE_VALUE'},{label:'DISPLAY_LABEL',source_label:'EXACT_SOURCE_LABEL',value:'EXACT_SOURCE_VALUE'}],captions:{facebook:'PRICE_FREE_CAPTION',instagram:'PRICE_FREE_CAPTION'}}));process.exit(0);}
+ if(mode==='--help'){console.log('correct STATE BUNDLE.json | next STATE | batch STATE [1|2] | build STATE PRODUCT_ID BRIEF.json NEW_DIRECTORY | approve STATE BUNDLE.json VISUAL_REVIEW.json\nBrief schema: '+JSON.stringify({headline:'SHORT_PRODUCT_NAME',subline:'SHORT_DESCRIPTION',specifications:[{label:'EXACT_SOURCE_LABEL',value:'EXACT_SOURCE_VALUE'},{label:'DISPLAY_LABEL',source_label:'EXACT_SOURCE_LABEL',value:'EXACT_SOURCE_VALUE'}],captions:{facebook:'PRICE_FREE_CAPTION',instagram:'PRICE_FREE_CAPTION'}}));process.exit(0);}
  if(mode==='correct' && args.length===1)console.log(JSON.stringify(correctArtwork(state,args[0])));
  else if(mode==='next' && args.length===0)console.log(JSON.stringify(nextArtwork(state)));
+ else if(mode==='batch' && args.length<=1)console.log(JSON.stringify(prepareArtworkBatch(state,args.length?Number(args[0]):2)));
  else if(mode==='build' && args.length===3)console.log(JSON.stringify(buildArtwork(state,...args)));
  else if(mode==='approve' && args.length===2)console.log(JSON.stringify(approveArtwork(state,args[0],read(privateFile(state,args[1])))));
  else throw new Error('Usage: prepare-artwork.mjs build STATE PRODUCT_ID BRIEF.json NEW_DIRECTORY | approve STATE BUNDLE.json VISUAL_REVIEW.json');

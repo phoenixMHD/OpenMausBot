@@ -19,6 +19,13 @@ def html(data=DATA, schema=SCHEMA):
     return '<script type="application/ld+json">'+json.dumps([schema])+'</script><script id="ng-state" type="application/json">'+json.dumps({"1":{"u":"https://api.ecity-iq.com/api/store/products/esp32-board","b":{"data":data}}})+'</script>'
 
 class EcityTests(unittest.TestCase):
+    def test_public_copy_omits_shelf_tags_without_losing_hardware_specs(self):
+        data=copy.deepcopy(DATA);data['variants'][0]['sku']=None
+        schema=copy.deepcopy(SCHEMA);schema.pop('sku')
+        for suffix in ['#3 012453','#S5 012626']:
+            data['title']='ESP32 Board 16MB Flash '+suffix
+            self.assertEqual(parse_product(html(data,schema),URL)['public_title'],'ESP32 Board 16MB Flash')
+
     def test_exact_default_variant_and_original_photo(self):
         row=parse_product(html(),URL)
         self.assertEqual(row['supplier_id'],'ecity')

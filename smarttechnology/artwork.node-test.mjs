@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {mkdtempSync,writeFileSync,readFileSync,rmSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {buildArtwork,approveArtwork,nextArtwork,correctArtwork,productHeadline} from './prepare-artwork.mjs';
+import {buildArtwork,approveArtwork,nextArtwork,prepareArtworkBatch,correctArtwork,productHeadline} from './prepare-artwork.mjs';
 
 test('artwork preparation completes both unapproved drafts; review is explicit and hash bound',()=>{
  const state=mkdtempSync(join(tmpdir(),'saman-artwork-'));
@@ -92,4 +92,25 @@ test('long electronics headlines end at a complete product type',()=>{
  assert.equal(productHeadline('ESP32-S3 WROOM1 Development Board 16MB Flash, 2MB PSRAM – AI Enhanced'),'ESP32-S3 WROOM1 Development Board');
  assert.equal(productHeadline('Raspberry Pi Zero'),'Raspberry Pi Zero');
  const fallback=productHeadline('A '.repeat(40));assert.ok(fallback.endsWith('…'));assert.ok(fallback.length<=60);
+});
+
+test('a small artwork batch prepares distinct products and resumes pending review without rebuilding',()=>{
+ const state=mkdtempSync(join(tmpdir(),'saman-artwork-batch-'));
+ try {
+  writeFileSync(join(state,'workflow.json'),JSON.stringify({daily:{script:'/repo/daily_products.py'},pricing:{automation_rules:[{owner_approved:true,currency:'IQD',min_source_price:100000,markup_percent:20,delivery_included:true}]}}));
+  const products=Object.fromEntries([0,1,2].map(i=>['p'+i,{id:'p'+i,source_observation:{title:'Product '+i,sku:'SKU'+i,availability:'in_stock',condition:'new',holds:[],selected_source_price:{amount:'200000',currency:'IQD'},specifications:[{label:'RAM',value:'8 GB'},{label:'Storage',value:'256 GB'}]}}]));
+  writeFileSync(join(state,'products.json'),JSON.stringify({products}));writeFileSync(join(state,'daily-ledger.json'),JSON.stringify({intents:[]}));
+  const attempted=[];
+  const build=(_state,id,_brief,output)=>{
+   attempted.push(id);mkdirSync(output);const path=join(output,'bundle.json');writeFileSync(path,JSON.stringify({product_id:id,bundle_path:path}));
+   const file=join(state,'source-checks/prepared-feed-packages.json'),saved=attempted.length===1?{}:JSON.parse(readFileSync(file));
+   writeFileSync(file,JSON.stringify({...saved,pending_reviews:[...(saved.pending_reviews??[]),{product_id:id,bundle_path:path}]}));
+   return {product_id:id,bundle_path:path};
+  };
+  const first=prepareArtworkBatch(state,2,build);assert.deepEqual(first.bundles.map(b=>b.product_id),['p0','p1']);assert.deepEqual(attempted,['p0','p1']);
+  assert.deepEqual(prepareArtworkBatch(state,2,build).bundles,first.bundles);assert.deepEqual(attempted,['p0','p1']);
+  writeFileSync(join(state,'daily-ledger.json'),JSON.stringify({intents:[{id:'uncertain',product_id:'p0',network:'facebook',status:'uncertain'}]}));
+  const resumed=prepareArtworkBatch(state,2,build);assert.deepEqual(resumed.bundles.map(b=>b.product_id),['p1','p2']);assert.deepEqual(attempted,['p0','p1','p2']);
+  assert.throws(()=>prepareArtworkBatch(state,0),/one or two/);
+ } finally {rmSync(state,{recursive:true,force:true});}
 });

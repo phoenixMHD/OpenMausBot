@@ -63,7 +63,7 @@ def parse_product(html, url):
     for missing, reason in [(not data.get('title'), 'missing_title'), (not sku and not data.get('id'), 'missing_product_identity'), (not prices, 'missing_price'), (not images, 'missing_image'), (availability == 'out_of_stock', 'out_of_stock'), (condition == 'unknown', 'unknown_condition')]:
         if missing: holds.append(reason)
     return {'url': url, 'supplier_id': 'ecity', 'title': data.get('title'), 'sku': sku,
-            'public_title': re.sub(r'#[A-Z]+\d*\b', '', data.get('title', '').replace(sku or '\0', '')).strip(),
+            'public_title': re.sub(r'\s*#[A-Z]*\d+\b(?:\s+\d{5,})?\s*$', '', data.get('title', '').replace(sku or '\0', '')).strip(),
             'supplier_product_id': data.get('id'), 'supplier_variant_id': selected.get('id'), 'description': schema.get('description', '')[:4000],
             'specifications': specs[:40], 'category': schema.get('category') or (data.get('categoryNames') or [None])[0],
             'condition': condition, 'availability': availability, 'prices': prices,

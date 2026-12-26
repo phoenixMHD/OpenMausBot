@@ -6,6 +6,22 @@ from employee_context import employee_context
 
 
 class EmployeeContextTest(unittest.TestCase):
+    def test_only_technical_failures_retry_after_a_mask_revision(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state=Path(folder); (state/'source-checks').mkdir()
+            (state/'workflow.json').write_text(json.dumps({'daily':{'script':'/repo/daily_products.py'},'pricing':{'automation_rules':[{'owner_approved':True,'currency':'IQD','min_source_price':100000,'markup_percent':20,'delivery_included':True}]}}))
+            observation={'title':'Product','sku':'one','availability':'in_stock','condition':'new','holds':[],'selected_source_price':{'amount':'200000','currency':'IQD'}}
+            (state/'products.json').write_text(json.dumps({'products':{'one':{'id':'one','source_observation':observation}}}))
+            (state/'daily-ledger.json').write_text(json.dumps({'intents':[]}))
+            hold={'product_id':'one','code':'artwork_preparation_failed','preparation_revision':'old-mask'}
+            path=state/'source-checks/prepared-feed-packages.json';path.write_text(json.dumps({'holds':[hold]}))
+            self.assertEqual([c['id'] for c in employee_context(state,'manager')['preparation_candidates']],['one'])
+            from daily_products import sha256
+            hold['preparation_revision']=sha256(Path(__file__).with_name('prepare-product.swift'))
+            path.write_text(json.dumps({'holds':[hold]}));self.assertEqual(employee_context(state,'manager')['preparation_candidates'],[])
+            hold.pop('code');hold.pop('preparation_revision');hold['reason']='visual review rejected'
+            path.write_text(json.dumps({'holds':[hold]}));self.assertEqual(employee_context(state,'manager')['preparation_candidates'],[])
+
     def test_context_keeps_paths_and_holds_without_ledger_history_or_supplier_cost(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
