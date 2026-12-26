@@ -796,3 +796,6 @@ For a rejected image, `collect_products.py --state STATE --max-products 1 --refr
 The bounded artwork selector interleaves eligible suppliers after respecting each remaining allocation, so repeated failures from one source cannot consume every attempt before another source is tried. Allocations are never transferred between suppliers.
 
 Marketplace pending jobs include review_files linking the current catalogue source image/hash to the exact published parent cutout/poster. This avoids cross-product file selection during re-review. Reservation also requires the parent's approved poster hash; an unrelated reviewed image never qualifies.
+
+
+Exact-product online photos: `alternate_images.py stage --state PRIVATE_FOLDER --input CANDIDATE.json` saves a bounded public product-page/photo bundle; `approve` requires a visual identity and clean-photo review bound to its hashes. The team-lead skill documents the JSON contract. Supplier facts stay authoritative, provenance and reference photos are retained, and changed identities/gallery invalidate reuse. Alternate photos still need the existing background-removal and full artwork review before publication.

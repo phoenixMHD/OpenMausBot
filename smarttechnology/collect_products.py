@@ -446,6 +446,11 @@ def collect(state, max_products, fetch=read_url, refresh_url=None, supplier=None
                 previous_image = known.get(url, {})
                 if image_url and image_url not in observation['image_candidates']:
                     raise ValueError('Alternate image is absent from this verified product gallery')
+                key = hashlib.sha256(
+                    (observation.get("supplier_id", "jibalzone") + ":" + (observation["sku"] or url)).encode()
+                ).hexdigest()[:24]
+                from alternate_images import apply_saved
+                external_image = not image_url and apply_saved(state, key, observation)
                 image_path = Path(previous_image.get("local_image", ""))
                 reusable = (previous_image.get("image_url") in observation['image_candidates']
                             and (not image_url or previous_image.get('image_url') == image_url)
@@ -453,7 +458,9 @@ def collect(state, max_products, fetch=read_url, refresh_url=None, supplier=None
                             and 0 <= time.time() - image_path.stat().st_mtime <= 86400
                             and image_path.stat().st_size <= 20 * 1024 * 1024
                             and image_path.stem == hashlib.sha256(image_path.read_bytes()).hexdigest())
-                if reusable:
+                if external_image:
+                    pass
+                elif reusable:
                     observation["local_image"] = str(image_path)
                     observation['image_url'] = previous_image['image_url']
                     observation["image_verification"] = "unchanged_source_url_and_verified_private_sha256_within_24h"
@@ -486,9 +493,6 @@ def collect(state, max_products, fetch=read_url, refresh_url=None, supplier=None
                     if not observation.get('local_image'):
                         observation["holds"].append("source_image_unavailable")
                 select_source_price(observation, policy)
-                key = hashlib.sha256(
-                    (observation.get("supplier_id", "jibalzone") + ":" + (observation["sku"] or url)).encode()
-                ).hexdigest()[:24]
                 previous = catalog["products"].get(key, {})
                 added += not bool(previous)
                 catalog["products"][key] = previous | {
