@@ -31,6 +31,20 @@ GALLERY = '''<div class="jibal-product-gallery__image"><img src="https://www.jib
 
 
 class CollectorTests(unittest.TestCase):
+    def test_supplier_batch_samples_approved_categories_instead_of_only_the_first(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state=Path(folder);other='https://www.jibalzone.com/ku/collection/accessories';calls=[]
+            (state/'workflow.json').write_text(json.dumps({'supplier_sources':[{'url':COLLECTION},{'url':other}]}))
+            def fetch(url):
+                calls.append(url)
+                if url.endswith('/robots.txt'):return b'User-agent: *\nAllow: /','text/plain'
+                if url==COLLECTION:return ''.join(f'<a href="{URL}-{x}">Product</a>' for x in ['a','b','c']).encode(),'text/html'
+                if url==other:return f'<a href="{URL}-z">Product</a>'.encode(),'text/html'
+                if '/ku/product/' in url:return PRODUCT.replace('EX-16',url.rsplit('-',1)[-1]).encode(),'text/html'
+                return b'\xff\xd8\xffexample','image/jpeg'
+            self.assertEqual(collector.collect(state,2,fetch=fetch,supplier='jibalzone')['observed_products'],2)
+            self.assertEqual([u for u in calls if '/ku/product/' in u],[URL+'-a',URL+'-z'])
+
     def test_original_gallery_photo_matches_the_selected_sku(self):
         row=collector.parse_product(PRODUCT+GALLERY,URL)
         self.assertEqual(row['image_url'],'https://www.jibalzone.com/media/11/black.jpg')

@@ -423,7 +423,9 @@ def collect(state, max_products, fetch=read_url, refresh_url=None, supplier=None
         used_urls = {r["source_observation"]["url"] for r in catalog["products"].values() if r.get("id") in used_ids}
         links = sorted(candidates, key=lambda url: (url in known, url in used_urls, known.get(url, {}).get("observed_at", "")))
         groups = {}
-        for link in links: groups.setdefault(urlsplit(link).hostname, []).append(link)
+        for link in links:
+            key = candidates[link][0] if supplier else urlsplit(link).hostname
+            groups.setdefault(key, []).append(link)
         links = [link for batch in zip_longest(*groups.values()) for link in batch if link]
         if refresh_url:
             if checked_url(refresh_url) not in candidates:
