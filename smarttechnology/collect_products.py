@@ -314,7 +314,9 @@ def atomic_json(path, value):
     os.replace(name, path)
 
 
-def collect(state, max_products, fetch=read_url, refresh_url=None, supplier=None):
+def collect(state, max_products, fetch=read_url, refresh_url=None, supplier=None, image_url=None):
+    if image_url and not refresh_url:
+        raise ValueError('An alternate image requires one exact product refresh URL')
     if not 1 <= max_products <= 20:
         raise ValueError("Choose an explicit batch of 1–20 products")
     state = Path(state)
@@ -440,8 +442,11 @@ def collect(state, max_products, fetch=read_url, refresh_url=None, supplier=None
                     "collection_page": candidates[url][1],
                 }
                 previous_image = known.get(url, {})
+                if image_url and image_url not in observation['image_candidates']:
+                    raise ValueError('Alternate image is absent from this verified product gallery')
                 image_path = Path(previous_image.get("local_image", ""))
                 reusable = (previous_image.get("image_url") in observation['image_candidates']
+                            and (not image_url or previous_image.get('image_url') == image_url)
                             and image_path.is_file() and image_path.resolve().is_relative_to((state / "source-images").resolve())
                             and 0 <= time.time() - image_path.stat().st_mtime <= 86400
                             and image_path.stat().st_size <= 20 * 1024 * 1024
@@ -451,9 +456,13 @@ def collect(state, max_products, fetch=read_url, refresh_url=None, supplier=None
                     observation['image_url'] = previous_image['image_url']
                     observation["image_verification"] = "unchanged_source_url_and_verified_private_sha256_within_24h"
                 elif observation["image_url"]:
-                    for image_url in observation['image_candidates']:
+                    preferred = previous_image.get('image_url')
+                    choices = ([image_url] if image_url else
+                               ([preferred] if preferred in observation['image_candidates'] else [])
+                               + [candidate for candidate in observation['image_candidates'] if candidate != preferred])
+                    for candidate_image in choices:
                         try:
-                            data, mime = fetch(image_url) if urlsplit(image_url).hostname == 'media.otek.io' else page(image_url)
+                            data, mime = fetch(candidate_image) if urlsplit(candidate_image).hostname == 'media.otek.io' else page(candidate_image)
                             extensions = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
                             if mime not in extensions or not (
                                 data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n"))
@@ -467,11 +476,11 @@ def collect(state, max_products, fetch=read_url, refresh_url=None, supplier=None
                                 image.write_bytes(data)
                                 image.chmod(0o600)
                             image.touch()
-                            observation['image_url'] = image_url
+                            observation['image_url'] = candidate_image
                             observation["local_image"] = str(image)
                             break
                         except (OSError, ValueError) as error:
-                            errors.append({"url": image_url, "error_type": type(error).__name__, "error": str(error)[:300]})
+                            errors.append({"url": candidate_image, "error_type": type(error).__name__, "error": str(error)[:300]})
                     if not observation.get('local_image'):
                         observation["holds"].append("source_image_unavailable")
                 select_source_price(observation, policy)
@@ -525,5 +534,6 @@ if __name__ == "__main__":
     parser.add_argument("--max-products", type=int, required=True)
     parser.add_argument("--supplier", help="Collect only this configured supplier ID, preserving the shared catalogue and history")
     parser.add_argument("--refresh-url", help="Recheck one product from the approved collection before publication")
+    parser.add_argument("--image-url", help="Use an alternative from that exact refreshed product gallery; never another product's photo")
     args = parser.parse_args()
-    print(json.dumps(collect(args.state, args.max_products, refresh_url=args.refresh_url, supplier=args.supplier), ensure_ascii=False))
+    print(json.dumps(collect(args.state, args.max_products, refresh_url=args.refresh_url, supplier=args.supplier, image_url=args.image_url), ensure_ascii=False))

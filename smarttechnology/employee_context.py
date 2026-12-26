@@ -68,9 +68,10 @@ def employee_context(state, role, candidate_limit=12):
                 continue
             source = by_id.get(hold.get('product_id'), {}).get('source_observation', {})
             image = Path(source.get('local_image', ''))
-            if (hold.get('code') in {'artwork_preparation_failed', 'insufficient_source_resolution'} and hold.get('source_image_sha256')
+            rejected_image = hold.get('source_image_sha256') or hold.get('hashes', {}).get('source')
+            if ((hold.get('code') in {'artwork_preparation_failed', 'insufficient_source_resolution'} or hold.get('visual_review')) and rejected_image
                     and image.resolve().is_relative_to(state) and image.is_file()
-                    and sha256(image) != hold['source_image_sha256']):
+                    and sha256(image) != rejected_image):
                 continue
             held.add(hold.get('product_id'))
         for item in items:

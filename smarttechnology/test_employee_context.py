@@ -21,6 +21,12 @@ class EmployeeContextTest(unittest.TestCase):
             path.write_text(json.dumps({'holds':[hold]}));self.assertEqual(employee_context(state,'manager')['preparation_candidates'],[])
             hold.pop('code');hold.pop('preparation_revision');hold['reason']='visual review rejected'
             path.write_text(json.dumps({'holds':[hold]}));self.assertEqual(employee_context(state,'manager')['preparation_candidates'],[])
+            image=state/'source.png';image.write_bytes(b'original');hold.update(visual_review='saved-review.json',hashes={'source':sha256(image)})
+            observation['local_image']=str(image)
+            (state/'products.json').write_text(json.dumps({'products':{'one':{'id':'one','source_observation':observation}}}))
+            path.write_text(json.dumps({'holds':[hold]}));self.assertEqual(employee_context(state,'manager')['preparation_candidates'],[])
+            image.write_bytes(b'verified-new-gallery-photo')
+            self.assertEqual([c['id'] for c in employee_context(state,'manager')['preparation_candidates']],['one'])
 
     def test_context_keeps_paths_and_holds_without_ledger_history_or_supplier_cost(self):
         with tempfile.TemporaryDirectory() as folder:

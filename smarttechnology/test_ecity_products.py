@@ -79,6 +79,26 @@ class EcityTests(unittest.TestCase):
             before=row['id'];self.assertEqual(collect(state,1,fetch=fetch,refresh_url=URL)['new_products'],0)
             self.assertEqual(next(iter(json.loads((state/'products.json').read_text())['products'])),before)
 
+    def test_alternate_image_must_belong_to_the_same_verified_product_gallery(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state=pathlib.Path(folder);collection='https://ecity-iq.com/c/esp-board'
+            alternate='https://media.otek.io/media/board-back.jpg';data=copy.deepcopy(DATA);data['gallery'].append(alternate)
+            (state/'workflow.json').write_text(json.dumps({'supplier_sources':[{'url':collection}],'pricing':{'preferred_currency':'IQD'}}))
+            def fetch(url):
+                if url.endswith('/robots.txt'):return b'User-agent: *\nAllow: /','text/plain'
+                if url==collection:return ('<a href="'+URL+'">Board</a>').encode(),'text/html'
+                if url==URL:return html(data).encode(),'text/html'
+                if url in [IMAGE,alternate]:return b'\xff\xd8\xff'+url.encode(),'image/jpeg'
+                raise AssertionError('Unexpected request '+url)
+            self.assertEqual(collect(state,1,fetch=fetch,refresh_url=URL,image_url=alternate)['observed_products'],1)
+            row=next(iter(json.loads((state/'products.json').read_text())['products'].values()))
+            self.assertEqual(row['source_observation']['image_url'],alternate)
+            self.assertEqual(collect(state,1,fetch=fetch,refresh_url=URL)['observed_products'],1)
+            self.assertEqual(next(iter(json.loads((state/'products.json').read_text())['products'].values()))['source_observation']['image_url'],alternate)
+            rejected=collect(state,1,fetch=fetch,refresh_url=URL,image_url='https://media.otek.io/media/other.jpg')
+            self.assertEqual(rejected['observed_products'],0);self.assertIn('gallery',rejected['errors'][0]['error'])
+            self.assertRaises(ValueError,collect,state,1,fetch=fetch,image_url=alternate)
+
     def test_configuration_preserves_existing_work_and_does_not_multiply_limits(self):
         spec=importlib.util.spec_from_file_location('configure_ecity',pathlib.Path(__file__).with_name('configure-ecity.py'))
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
