@@ -794,3 +794,5 @@ Native Meta work uses at most two reviewed pairs per handoff, keeps per-destinat
 For a rejected image, `collect_products.py --state STATE --max-products 1 --refresh-url PRODUCT_URL --image-url GALLERY_URL` selects only a photo in that exact product's freshly observed gallery. Stock, price, variant and approved-source checks still run. The verified selected URL remains preferred on later refreshes; changed source pixels need a new complete review. The old hold is never transferred as approval or treated as permission to retry publication.
 
 The bounded artwork selector interleaves eligible suppliers after respecting each remaining allocation, so repeated failures from one source cannot consume every attempt before another source is tried. Allocations are never transferred between suppliers.
+
+Marketplace pending jobs include review_files linking the current catalogue source image/hash to the exact published parent cutout/poster. This avoids cross-product file selection during re-review. Reservation also requires the parent's approved poster hash; an unrelated reviewed image never qualifies.

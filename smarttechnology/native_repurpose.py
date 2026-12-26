@@ -123,8 +123,19 @@ def plan(state, now):
                 hold = 'Marketplace daily capacity exhausted or not configured'
             if key == 'facebook_marketplace' and supplier_left and supplier_left.get(supplier_id(products[parent['product_id']]['source_observation']), 0) < 1:
                 hold = 'Supplier daily Marketplace allocation is exhausted'
-            jobs.append({'product_id': parent['product_id'], 'parent_intent_id': parent['id'], 'route': key,
-                'format': format, 'status': existing['status'] if existing else 'pending', 'hold': hold})
+            job = {'product_id': parent['product_id'], 'parent_intent_id': parent['id'], 'route': key,
+                'format': format, 'status': existing['status'] if existing else 'pending', 'hold': hold}
+            if format == 'marketplace':
+                paths = {'source': products[parent['product_id']]['source_observation'].get('local_image'),
+                    'poster': parent.get('media_path'),
+                    'cutout': parent.get('media_review', {}).get('render_receipt', {}).get('cutout_path')}
+                for name, value in paths.items():
+                    path = Path(value).resolve() if isinstance(value, str) else None
+                    paths[name] = str(path) if path and path.is_relative_to(state.resolve()) and path.is_file() and path.stat().st_size <= 20 * 1024 * 1024 else None
+                paths['source_sha256'] = sha256(Path(paths['source'])) if paths['source'] else None
+                paths['poster_sha256'] = parent.get('media_review', {}).get('sha256')
+                job['review_files'] = paths
+            jobs.append(job)
     return {'remaining_by_supplier': supplier_left, 'refresh_required_routes': sorted(refresh_required),
         'remaining_by_route': {'facebook_marketplace': remaining},
         'jobs': jobs, 'pending_jobs': [job for job in jobs if job['status'] == 'pending'
@@ -185,6 +196,8 @@ def reserve(state, package, now, pilot=False):
             if len(header) != 24 or header[:8] != b'\x89PNG\r\n\x1a\n' or struct.unpack('>II', header[16:24]) != (1080, 1920):
                 raise ValueError('Native image Stories require a reviewed 1080x1920 PNG')
         else:
+            if parent.get('media_review', {}).get('passed') is not True or review.get('sha256') != parent.get('media_review', {}).get('sha256'):
+                raise ValueError('Marketplace must reuse this product\'s exact published feed image')
             with media.open('rb') as image:
                 signature = image.read(8)
             if signature != b'\x89PNG\r\n\x1a\n' and signature[:3] != b'\xff\xd8\xff':

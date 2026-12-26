@@ -81,6 +81,7 @@ class NativeRepurposeTests(unittest.TestCase):
         self.accounts = {'facebook_story': {'account_url': 'https://www.facebook.com/example/',
             'identity_verified': True, 'eligible': True, 'observed_at': NOW.isoformat(), 'evidence': 'Native Page Story composer'}}
         self.parent = {'id': 'feed1', 'product_id': 'p1', 'sku': 'SKU1', 'network': 'facebook', 'format': 'feed',
+            'media_path':str(self.image),'media_review':{'passed':True,'sha256':daily.sha256(self.image),'render_receipt':self.render_receipt()},
             'status': 'published', 'scheduled_at': NOW.isoformat(),
             'history': [{'provider': {'native_url': 'https://facebook.com/example/posts/1'}}]}
         self.package = {'product_id': 'p1', 'route': 'facebook_story', 'parent_intent_id': 'feed1',
@@ -95,6 +96,19 @@ class NativeRepurposeTests(unittest.TestCase):
         return {'background_removed':True,'transparent_fraction':0.3,
             'cutout_path':str(self.cutout),'cutout_sha256':daily.sha256(self.cutout),
             'media_sha256':daily.sha256(self.image)}
+
+    def test_review_manifest_binds_current_source_and_exact_published_parent(self):
+        source=self.state/'current-source.jpg';source.write_bytes(b'current-product-source')
+        self.product['source_observation']['local_image']=str(source);self.save()
+        self.workflow['repurpose']['routes']['facebook_marketplace']={'enabled':True,'daily_limit':20}
+        self.save()
+        job=next(j for j in native.plan(self.state,NOW)['jobs'] if j['route']=='facebook_marketplace')
+        self.assertEqual(job['review_files']['source'],str(source.resolve()))
+        self.assertEqual(job['review_files']['source_sha256'],daily.sha256(source))
+        self.assertEqual(job['review_files']['poster'],str(self.image.resolve()))
+        self.assertEqual(job['review_files']['cutout'],str(self.cutout.resolve()))
+        self.assertEqual(job['parent_intent_id'],self.parent['id'])
+        self.assertEqual(len(daily.read_ledger(self.state)['intents']),1)
 
     def save(self):
         for name, value in [('workflow', self.workflow), ('native-accounts', self.accounts), ('products', {'products': {'p1': self.product}})]:
@@ -201,6 +215,12 @@ class NativeRepurposeTests(unittest.TestCase):
         self.package['listing']['location'] = 'Guessed location'
         with self.assertRaisesRegex(ValueError, 'listing'): native.reserve(self.state, self.package, NOW, pilot=True)
         self.package['listing']['location'] = 'Owner verified city'
+        wrong_parent={**self.parent,'media_review':{**self.parent['media_review'],'sha256':'another-reviewed-product'}}
+        daily.atomic_json(self.state/'daily-ledger.json',{'schema_version':1,'intents':[wrong_parent]})
+        with self.assertRaisesRegex(ValueError,'published feed image'):
+            native.reserve(self.state,self.package,NOW,pilot=True)
+        self.assertEqual(len(daily.read_ledger(self.state)['intents']),1)
+        daily.atomic_json(self.state/'daily-ledger.json',{'schema_version':1,'intents':[self.parent]})
         self.assertEqual(native.reserve(self.state, self.package, NOW, pilot=True)['format'], 'marketplace')
         before = (self.state/'daily-ledger.json').read_bytes()
         with self.assertRaisesRegex(ValueError, 'daily capacity'):
