@@ -105,7 +105,14 @@ export function prepareArtworkBatch(state,count=2,build=buildArtwork) {
 
 export function nextArtwork(state, build=buildArtwork, excluded=new Set()) {
  state=realpathSync(state);
- const candidates=preparationContext(state).preparation_candidates.filter(row=>!excluded.has(row.id));
+ const groups=new Map();
+ for(const row of preparationContext(state).preparation_candidates.filter(row=>!excluded.has(row.id))) {
+  if(!groups.has(row.supplier_id))groups.set(row.supplier_id,[]);
+  groups.get(row.supplier_id).push(row);
+ }
+ const candidates=[];
+ for(let i=0;i<Math.max(0,...[...groups.values()].map(rows=>rows.length));i++)
+  for(const rows of groups.values())if(rows[i])candidates.push(rows[i]);
  const workflow=read(join(state,'workflow.json')),products=read(join(state,'products.json')).products;
  const errors=[];
  const prepared=join(state,'source-checks/prepared-feed-packages.json');

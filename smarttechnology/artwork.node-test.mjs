@@ -84,6 +84,14 @@ test('failed media advances across bounded batches without losing the reviewed q
   assert.equal(JSON.parse(readFileSync(join(state,'daily-ledger.json'))).intents.length,0);
   writeFileSync(source,'new-source-photo');attempted.length=0;
   assert.throws(()=>nextArtwork(state,build),/No candidate completed/);assert.equal(attempted[0],'p0');
+  const workflow=JSON.parse(readFileSync(join(state,'workflow.json')));
+  workflow.suppliers={ecity:{enabled:true,asset_reuse_permission:{status:'owner_confirmed'}}};
+  workflow.pricing.automation_rules.push({...workflow.pricing.automation_rules[0],supplier_id:'ecity',delivery_included:false});
+  workflow.supplier_daily_targets={ecity:10,jibalzone:10};
+  for(const id of ['p0','p1','p2']){products[id].source_observation.supplier_id='ecity';products[id].source_observation.url='https://ecity-iq.com/p/'+id;}
+  writeFileSync(join(state,'workflow.json'),JSON.stringify(workflow));writeFileSync(join(state,'products.json'),JSON.stringify({products}));
+  writeFileSync(saved,JSON.stringify({packages:[],holds:[]}));attempted.length=0;
+  assert.equal(nextArtwork(state,build).product_id,'p3');assert.deepEqual(attempted,['p0','p3'],'a failed supplier must not starve a healthy supplier in a bounded attempt batch');
  } finally {rmSync(state,{recursive:true,force:true});}
 });
 
