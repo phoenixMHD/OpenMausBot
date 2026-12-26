@@ -36,6 +36,11 @@ class AlternateImageTests(unittest.TestCase):
         self.assertRaises(ValueError,images.stage,self.state,self.input,lambda u:(b'<h1>Other board 5V</h1>','text/html'))
         wrong=self.input|{'image_url':'https://maker.example/unlinked.png'}
         self.assertRaises(ValueError,images.stage,self.state,wrong,self.fetch)
+    def test_explicit_www_image_alias_keeps_the_original_page_link(self):
+        candidate=self.input|{'image_url':'https://www.maker.example/relay.png'}
+        bundle=images.stage(self.state,candidate,self.fetch)
+        self.assertEqual(bundle['linked_image_url'],IMAGE)
+        self.assertEqual(bundle['image_url'],candidate['image_url'])
     def test_hash_mismatch_and_missing_visual_checks_fail(self):
         bundle=self.stage(); review=self.review(bundle);review['checks'].pop('connectors')
         self.assertRaises(ValueError,images.approve,self.state,review)

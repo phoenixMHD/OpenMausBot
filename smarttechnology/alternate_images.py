@@ -63,6 +63,11 @@ def identity(obs):
                                    'condition', 'specifications', 'image_candidates']}
 
 
+def image_reference(url):
+    parts = urlsplit(url)
+    return parts._replace(netloc=parts.netloc.removeprefix('www.')).geturl()
+
+
 def private_file(state, path):
     path = Path(path).resolve()
     if not path.is_relative_to(Path(state).resolve()) or not path.is_file() or path.stat().st_size > LIMIT:
@@ -104,7 +109,8 @@ def stage(state, candidate, fetch=fetch_public):
     source = json.dumps(identity(obs), ensure_ascii=False).casefold()
     if any(v.casefold() not in text or v.casefold() not in source for v in identifiers):
         raise ValueError('Model/variant identifiers must match both product sources')
-    if image_url not in parser.images:
+    linked_image = next((url for url in parser.images if image_reference(url) == image_reference(image_url)), None)
+    if not linked_image:
         raise ValueError('Candidate photo must be linked by that public product page')
     data, mime = fetch(image_url)
     ext = {'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp'}.get(mime)
@@ -118,7 +124,7 @@ def stage(state, candidate, fetch=fetch_public):
     photo.write_bytes(data); photo.chmod(0o600); page.write_bytes(raw); page.chmod(0o600)
     reference = private_file(state, obs.get('supplier_reference_image', obs['local_image']))
     paths = {'reference': str(reference), 'candidate': str(photo), 'page': str(page)}
-    bundle = {**candidate, 'identity': identity(obs), 'paths': paths,
+    bundle = {**candidate, 'linked_image_url': linked_image, 'identity': identity(obs), 'paths': paths,
               'hashes': {k: sha(v) for k, v in paths.items()}, 'observed_at': datetime.now(timezone.utc).isoformat(),
               'supplier_image_url': obs.get('supplier_image_url', obs['image_url']),
               'bundle_path': str(folder/'bundle.json'), 'requires_visual_review': True}
