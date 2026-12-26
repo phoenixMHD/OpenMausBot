@@ -22,7 +22,7 @@ class EcityTests(unittest.TestCase):
     def test_public_copy_omits_shelf_tags_without_losing_hardware_specs(self):
         data=copy.deepcopy(DATA);data['variants'][0]['sku']=None
         schema=copy.deepcopy(SCHEMA);schema.pop('sku')
-        for suffix in ['#3 012453','#S5 012626']:
+        for suffix in ['#3 012453','#S5 012626','#i8 012736']:
             data['title']='ESP32 Board 16MB Flash '+suffix
             self.assertEqual(parse_product(html(data,schema),URL)['public_title'],'ESP32 Board 16MB Flash')
 
