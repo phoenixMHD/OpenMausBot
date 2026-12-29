@@ -13,7 +13,7 @@ import {refusalFor} from '../server/browser/egress/policy.ts';
 const run=promisify(execFile),binary=process.env.OMB_NATIVE_BROWSER_BINARY,chrome=process.env.OMB_NATIVE_CHROME_BINARY;
 test('caption replacement removes old text and keeps multiline English Arabic and Sorani intact', {skip:!binary||!chrome,timeout:90000},async()=>{
  const home=mkdtempSync(join(tmpdir(),'saman-caption-'));
- const server=createServer((_req,res)=>res.writeHead(200,{'content-type':'text/html; charset=utf-8'}).end('<div contenteditable="true" role="combobox" aria-label="Write in the dialogue box to include text with your post.">Old caption 7,200 IQD</div><input id="other" value="Keep this field"><script>document.addEventListener("input",e=>{document.title=e.isTrusted?"trusted-input":"synthetic-input"})</script>'));
+ const server=createServer((_req,res)=>res.writeHead(200,{'content-type':'text/html; charset=utf-8'}).end('<div contenteditable="true" role="combobox" aria-label="Write in the dialogue box to include text with your post."><div>Old caption</div><div>7,200 IQD</div><div>Ask us for details</div></div><input id="other" value="Keep this field"><script>document.addEventListener("input",e=>{document.title=e.isTrusted?"trusted-input":"synthetic-input"})</script>'));
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const url=`http://127.0.0.1:${server.address().port}/latest/composer/?business_content_id=test&asset_id=fixture`;
  const gate=await openGate({decide:(destination,addresses)=>refusalFor(destination,addresses,{host:'desktop',ownPort:()=>false,botPort:async()=>false,localNetwork:true,allowed:()=>false})});
@@ -25,7 +25,7 @@ test('caption replacement removes old text and keeps multiline English Arabic an
  const caption='Corrected offer\nالسعر حسب الطلب\nتەنها فرۆشتن بە کۆمەڵ';
  try {
   await command('open',url);
-  const input={editor_url:url,original_caption:'Old caption 7,200 IQD',caption};
+  const input={editor_url:url,original_caption:(await command('get','text',selector)).data.text,caption};
   assert.equal((await command('eval',captionEditScript('select',input))).data.result.status,'ready');
   await command('type',selector,caption);
   assert.equal((await command('get','text',selector)).data.text,caption);

@@ -16,7 +16,9 @@ function captionEdit(mode,expected){
  if(field.ownerDocument.activeElement!==field||!field.isContentEditable)return {status:'blocked',reason:'Caption focus could not be verified'};
  const selection=field.ownerDocument.getSelection(),range=field.ownerDocument.createRange();
  range.selectNodeContents(field);selection.removeAllRanges();selection.addRange(range);
- if(selection.toString()!==field.textContent)return {status:'blocked',reason:'The complete original caption was not selected'};
+ const selected=selection.rangeCount===1?selection.getRangeAt(0):null;
+ if(!selected||selected.startContainer!==field||selected.startOffset!==0||selected.endContainer!==field||selected.endOffset!==field.childNodes.length)
+  return {status:'blocked',reason:'The complete original caption was not selected'};
  return {status:'ready',selector,selected_length:selection.toString().length,text_unchanged:field.innerText.replace(/\r\n/g,'\n')===expected.original_caption};
 }
 
