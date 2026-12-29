@@ -55,3 +55,18 @@ class EditTests(unittest.TestCase):
   for amount in ['7200','8000']:
    self.assertIsNotNone(edits.discount_blocker(self.intent,{'mode':'priced','sale_price':{'amount':amount}}))
   self.assertIsNone(edits.discount_blocker(self.intent,{'mode':'priced','sale_price':{'amount':'7000'}}))
+
+ def test_batch_caption_revision_preserves_history_and_blocks_stale_or_uncertain_retries(self):
+  self.intent.update(format='feed',native_url='https://www.facebook.com/SmartTechnology217/posts/pfbidOriginal/')
+  self.save()
+  first=edits.reserve(self.state,self.package(),NOW)
+  p=self.state/'after.json';p.write_text('Exact existing post independently read back')
+  edits.result(self.state,first['id'],{'status':'edited','native_url':self.intent['native_url'],'verified':True,'caption':first['caption'],'evidence_path':str(p),'evidence_sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'image_status':'unchanged_with_explicit_notice'},NOW)
+  package=self.package()|{'caption':'Relay. Batch orders only; contact us.','supersedes_revision_id':first['id']}
+  with self.assertRaises(ValueError):edits.reserve(self.state,package|{'supersedes_revision_id':'stale'},NOW)
+  second=edits.reserve(self.state,package,NOW)
+  self.assertNotEqual(first['key'],second['key'])
+  self.assertRaises(ValueError,edits.reserve,self.state,package,NOW)
+  rows=json.loads((self.state/'price-revisions.json').read_text())['revisions']
+  self.assertEqual([r['status'] for r in rows],['edited','uncertain'])
+  self.assertEqual(len(json.loads((self.state/'daily-ledger.json').read_text())['intents']),1)

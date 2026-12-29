@@ -126,6 +126,14 @@ def reserve(state, package, now):
                 raise ValueError('Corrected image must display the newly verified price')
         data = load(state/'price-revisions.json', {'revisions': []})
         key = revision_key(row['id'], target)
+        if supersedes := package.get('supersedes_revision_id'):
+            previous = next((r for r in data['revisions'] if r['id'] == supersedes), None)
+            if (row.get('format', 'feed') != 'feed' or not target.get('batch_only')
+                    or not previous or previous['intent_id'] != row['id'] or previous['status'] != 'edited'
+                    or previous['key'] != key or previous['caption'] == caption
+                    or row.get('current_advertised_offer', {}).get('revision_id') != supersedes):
+                raise ValueError('Supersede only the current verified batch feed caption')
+            key = revision_key(row['id'], {**target, 'supersedes_revision_id': supersedes, 'caption': caption})
         if any(r['key'] == key or r['intent_id'] == row['id'] and r['status'] == 'uncertain' for r in data['revisions']):
             raise ValueError('A correction already exists or is uncertain; reconcile without retrying')
         revision = {**package, **target, 'key': key, 'id': str(uuid4()), 'status': 'uncertain',
