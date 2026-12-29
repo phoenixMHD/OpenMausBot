@@ -67,8 +67,11 @@ do {
     guard data.count <= 16384, let plan = try JSONSerialization.jsonObject(with: data) as? [String: Any],
           let headline = plan["headline"] as? String, let subline = plan["subline"] as? String,
           let specs = plan["specifications"] as? [[String: String]], (plan["presentation"] as? String == "electronics" ? (0...3).contains(specs.count) : [2, 3].contains(specs.count)),
-          let price = plan["price"] as? [String: Any], let amount = price["amount"] as? String,
-          let number = Decimal(string: amount), let cta = plan["cta"] as? String else { throw NSError(domain: "Invalid poster plan", code: 1) }
+          let price = plan["price"] as? [String: Any],
+          let cta = plan["cta"] as? String else { throw NSError(domain: "Invalid poster plan", code: 1) }
+    let manualQuote = price["mode"] as? String == "manual_quote"
+    let number = Decimal(string: price["amount"] as? String ?? "")
+    guard manualQuote ? (price["amount"] == nil && price["batch_only"] is Bool && price["delivery_included"] as? Bool == false) : number != nil else { throw NSError(domain: "Invalid price", code: 1) }
     let output = CommandLine.arguments[5]
     guard !FileManager.default.fileExists(atPath: output),
           let context = CGContext(data: nil, width: 1080, height: 1350, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw NSError(domain: "Use a new output path", code: 1) }
@@ -105,8 +108,8 @@ do {
         try text(spec["value"] ?? "", CGRect(x: x + 15, y: 937, width: boxWidth - 30, height: 55), 40, true)
     }
     let formatter = NumberFormatter(); formatter.locale = Locale(identifier: "en_US"); formatter.numberStyle = .decimal; formatter.maximumFractionDigits = 0
-    let displayed = formatter.string(from: NSDecimalNumber(decimal: number))!
-    try text(displayed + " دینار", CGRect(x: 85, y: 160, width: 760, height: 90), 63, true)
+    let displayed = manualQuote ? (price["batch_only"] as? Bool == true ? "تەنها فرۆشتن بە کۆمەڵ" : "بۆ نرخ پەیوەندیمان پێوە بکەن") : formatter.string(from: NSDecimalNumber(decimal: number!))! + " دینار"
+    try text(displayed, CGRect(x: 85, y: 160, width: 760, height: 90), manualQuote ? 43 : 63, true)
     try text(price["delivery_included"] as? Bool == true ? "گەیاندن لەخۆ دەگرێت" : "نرخی گەیاندن بە جیا دیاری دەکرێت", CGRect(x: 85, y: 113, width: 760, height: 48), 31)
     try text(cta, CGRect(x: 85, y: 54, width: 760, height: 55), 35, true)
     let brandPlate = NSBezierPath(roundedRect: CGRect(x: 860, y: 55, width: 180, height: 180), xRadius: 22, yRadius: 22)

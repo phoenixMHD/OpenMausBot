@@ -44,13 +44,14 @@ def configure(state):
         workflow['publication_policy']['volume_instruction'] = 'Use supplier_daily_targets: distinct new products per account through native Meta; Marketplace counts separately; all source, stock, price, visual and duplicate gates apply.'
         route = workflow['repurpose']['routes']['facebook_marketplace']
         route['daily_limit'] = sum(targets.values())
-        rules = workflow['pricing'].setdefault('automation_rules', [])
-        rules[:] = [r for r in rules if r.get('supplier_id') != key]
-        rules.insert(0, profile['pricing_rule'])
+        if workflow['pricing'].get('mode') != 'negotiation_v1':
+            rules = workflow['pricing'].setdefault('automation_rules', [])
+            rules[:] = [r for r in rules if r.get('supplier_id') != key]
+            rules.insert(0, profile['pricing_rule'])
         backgrounds = workflow['daily'].setdefault('approved_backgrounds', [])
         if str(background) not in backgrounds: backgrounds.append(str(background))
         workflow.setdefault('configuration_events', []).append({'at': datetime.now(timezone.utc).isoformat(),
-            'action': 'configure_ecity', 'supplier_daily_targets': targets.copy(), 'pricing_rule': profile['pricing_rule']})
+            'action': 'configure_ecity', 'supplier_daily_targets': targets.copy(), 'pricing_rule': ({'mode':'negotiation_v1','legacy_rule_skipped':True} if workflow['pricing'].get('mode')=='negotiation_v1' else profile['pricing_rule'])})
         atomic_json(state / 'workflow.json', workflow)
         return {'supplier_daily_targets': targets, 'feed_target_per_account': sum(targets.values()),
                 'marketplace_target': route['daily_limit'], 'background': str(background), 'publishes': False}

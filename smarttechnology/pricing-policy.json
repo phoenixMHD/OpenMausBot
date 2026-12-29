@@ -1,0 +1,47 @@
+{
+  "mode": "negotiation_v1",
+  "owner_approved": true,
+  "currency": "IQD",
+  "delivery_included": false,
+  "individual_sale_minimum": "100000",
+  "batch_policy": "manual_negotiation_only",
+  "evidence_max_age_hours": 24,
+  "rounding_iqd": "1000",
+  "default_costs": {
+    "owner_confirmed": true,
+    "additional_costs_iqd": "0",
+    "basis": "Direct supplier fulfilment; buyer pays the full delivery charge separately. Any extra cost must be recorded before quoting."
+  },
+  "tiers": [
+    {
+      "min_cost": "100000",
+      "max_cost": "500000",
+      "minimum_profit": "40000",
+      "target_profit": "60000",
+      "advertised_profit": "80000"
+    },
+    {
+      "min_cost": "500000",
+      "max_cost": "1000000",
+      "minimum_profit": "60000",
+      "target_profit": "85000",
+      "advertised_profit": "110000"
+    },
+    {
+      "min_cost": "1000000",
+      "max_cost": "2000000",
+      "minimum_profit": "100000",
+      "target_profit": "125000",
+      "advertised_profit": "160000"
+    },
+    {
+      "min_cost": "2000000",
+      "minimum_profit": "125000",
+      "target_profit": "175000",
+      "advertised_profit": "225000"
+    }
+  ],
+  "evidence": {},
+  "preferred_currency": "IQD",
+  "allow_original_USD": true
+}

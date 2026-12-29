@@ -54,7 +54,8 @@ export function buildArtwork(state,id,briefPath,output,services={quote:freshQuot
  const paths={source,cutout:isolation.cutout,poster,plan:planPath,background,logo};
  const hashes=Object.fromEntries(Object.entries(paths).map(([k,p])=>[k,hash(p)]));
  const bundlePath=join(output,'bundle.json');
- const packages=networks.map(network=>({product_id:id,network,format:'feed',caption:`${brief.captions[network]}\n${quote.sale_price.amount.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} دینار — ${quote.sale_price.delivery_included ? 'گەیاندن لەخۆدەگرێت.' : 'نرخی گەیاندن بە جیا دیاری دەکرێت.'}`,media_path:poster,media_review:{passed:false,sha256:hashes.poster,render_receipt:render},source_fingerprint:quote.source_fingerprint,sale_price:quote.sale_price,review_evidence:null,media_url:null,scheduled_at:null}));
+ const priceLine=quote.sale_price.mode==='manual_quote' ? 'تەنها بە کۆمەڵ دەفرۆشرێت؛ نرخ و بڕ بە گفتوگۆ دیاری دەکرێن. نرخی گەیاندن بە جیا دیاری دەکرێت.' : `${quote.sale_price.amount.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} دینار — ${quote.sale_price.delivery_included ? 'گەیاندن لەخۆدەگرێت.' : 'نرخی گەیاندن بە جیا دیاری دەکرێت.'}`;
+ const packages=networks.map(network=>({product_id:id,network,format:'feed',caption:`${brief.captions[network]}\n${priceLine}`,media_path:poster,media_review:{passed:false,sha256:hashes.poster,render_receipt:render},source_fingerprint:quote.source_fingerprint,sale_price:quote.sale_price,review_evidence:null,media_url:null,scheduled_at:null}));
  const bundle={brief_path:privateFile(state,briefPath),isolation:isolationMode,observed_at:new Date().toISOString(),product_id:id,paths,hashes,packages,poster,bundle_path:bundlePath,requires_visual_review:true};
  save(bundlePath,bundle);
  const preparedPath=join(state,'source-checks/prepared-feed-packages.json');mkdirSync(dirname(preparedPath),{recursive:true,mode:0o700});

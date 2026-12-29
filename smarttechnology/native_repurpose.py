@@ -105,12 +105,19 @@ def plan(state, now):
     for parent in ledger['intents']:
         if parent.get('format', 'feed') != 'feed' or parent['status'] != 'published' or parent.get('product_id') not in products:
             continue
+        corrected = parent.get('current_advertised_offer')
+        if corrected and corrected.get('mode') == 'priced' and corrected.get('image_status') == 'corrected':
+            parent = {**parent, **{k: corrected[k] for k in ['media_path', 'media_review', 'sale_price']}}
         for key, (network, format) in ROUTES.items():
             if network != parent['network']:
                 continue
             existing = next((row for row in ledger['intents'] if row.get('route') == key
                 and row.get('product_id') == parent['product_id'] and row['status'] != 'held'), None)
             hold = route_hold(workflow, accounts, key, now) or product_hold(products[parent['product_id']], workflow, now)
+            if not hold and key == 'facebook_marketplace' and sale_price(products[parent['product_id']]['source_observation'], workflow, now).get('mode') == 'manual_quote':
+                hold = 'Marketplace requires an owner-agreed batch quantity and total; individual sale unavailable'
+            if corrected and (corrected.get('mode') != 'priced' or corrected.get('image_status') != 'corrected'):
+                hold = 'Published parent needs a reviewed corrected-price image before derivative reuse'
             route = workflow.get('repurpose', {}).get('routes', {}).get(key, {})
             if (existing is None and hold == 'Native identity, eligibility and composer checks must be fresh (30 minutes)'
                     and accounts.get(key, {}).get('eligible') is True and not route.get('hold')
@@ -169,10 +176,17 @@ def reserve(state, package, now, pilot=False):
         products = load(state / 'products.json')['products']
         product = products[package['product_id']]
         obs, route = product['source_observation'], workflow['repurpose']['routes'][key]
+        if format == 'marketplace' and sale_price(obs, workflow, now).get('mode') == 'manual_quote':
+            raise ValueError('Marketplace needs an owner-agreed batch quantity and total; never list an individual or placeholder price')
         supplier_left = remaining_by_supplier(workflow, ledger, products, now, network, format)
         if format == 'marketplace' and supplier_left and supplier_left.get(supplier_id(obs), 0) < 1:
             raise ValueError('Supplier daily Marketplace allocation is exhausted')
         parent = parent_feed(ledger, product['id'], network, package['parent_intent_id'])
+        corrected = parent.get('current_advertised_offer')
+        if corrected:
+            if corrected.get('mode') != 'priced' or corrected.get('image_status') != 'corrected':
+                raise ValueError('Published parent needs a reviewed corrected-price image before derivative reuse')
+            parent = {**parent, **{k: corrected[k] for k in ['media_path', 'media_review', 'sale_price']}}
         if any(row.get('route') == key and row['status'] != 'held'
                 and same_product(obs, product['id'], row, products) for row in ledger['intents']):
             raise ValueError('Product already has a native intent here; reconcile it, never automatically resend')

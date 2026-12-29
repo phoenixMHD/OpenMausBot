@@ -60,10 +60,14 @@ test('artwork preparation completes both unapproved drafts; review is explicit a
   assert.deepEqual(accepted.holds,[{product_id:'other',reason:'keep unrelated review hold'}]);
   assert.deepEqual(accepted.pending_reviews,saved.pending_reviews);
   assert.ok(accepted.packages.every(p=>p.media_review.passed));
+   quote.sale_price={mode:'manual_quote',batch_only:true,currency:'IQD',delivery_included:false};
+  const batch=buildArtwork(state,'p',brief,join(state,'manual-batch'),services);
+  assert.ok(batch.packages.every(p=>p.sale_price.mode==='manual_quote' && p.media_review.passed===false));
+  assert.ok(batch.packages.every(p=>!p.caption.includes('undefined') && !/\d[\d,]*\s*(IQD|دینار)/.test(p.caption)));
   writeFileSync(join(state,'daily-ledger.json'),JSON.stringify({intents:[{product_id:'p',network:'facebook',status:'published'},{product_id:'p',network:'instagram',status:'uncertain'}]}));
   assert.throws(()=>buildArtwork(state,'p',brief,join(state,'repost'),services),/never prepare a repost/);
   writeFileSync(result.poster,'changed');assert.throws(()=>approveArtwork(state,result.bundle_path,review),/changed/);
- } finally {rmSync(state,{recursive:true,force:true});}
+} finally {rmSync(state,{recursive:true,force:true});}
 });
 
 test('failed media advances across bounded batches without losing the reviewed queue',()=>{

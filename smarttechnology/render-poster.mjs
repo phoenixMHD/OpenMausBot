@@ -12,7 +12,9 @@ export function validatePoster(plan) {
   if (!short(plan.headline, 60) || !short(plan.subline, 70) || !short(plan.cta, 60)
       || !Array.isArray(plan.specifications) || !(plan.presentation === 'electronics' ? [0,1,2,3] : [2,3]).includes(plan.specifications.length)
       || plan.specifications.some(row => !short(row.label, 30) || !short(row.value, 30))) throw new Error('Use a short headline, descriptive subline, CTA and two or three verified specifications.');
-  if (!/^[1-9][0-9]{0,11}$/.test(plan.price?.amount ?? '') || plan.price.currency !== 'IQD' || typeof plan.price.delivery_included !== 'boolean') throw new Error('Use the approved whole-IQD sale price with an explicit delivery policy.');
+  if (plan.price?.mode === 'manual_quote') {
+    if (plan.price.amount !== undefined || typeof plan.price.batch_only !== 'boolean' || plan.price.currency !== 'IQD' || plan.price.delivery_included !== false) throw new Error('Manual quote artwork cannot advertise a unit amount or included delivery.');
+  } else if (!/^[1-9][0-9]{0,11}$/.test(plan.price?.amount ?? '') || plan.price.currency !== 'IQD' || typeof plan.price.delivery_included !== 'boolean') throw new Error('Use the approved whole-IQD sale price with an explicit delivery policy.');
   return plan;
 }
 

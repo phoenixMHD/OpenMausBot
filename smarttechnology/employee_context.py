@@ -110,6 +110,19 @@ def employee_context(state, role, candidate_limit=12):
         result['available_candidates_by_supplier'] = available
         result['preparation_candidates'] = candidates[:candidate_limit] if candidate_limit is not None else candidates
         result['candidate_policy'] = 'Saved eligible unposted candidates only; refresh their exact quote before artwork. Empty candidates require discovery, not a held/out-of-stock product.'
+        if workflow.get('pricing', {}).get('mode') == 'negotiation_v1':
+            from pricing import offer
+            research = []
+            for item in items:
+                obs = item.get('source_observation', {})
+                if obs.get('availability') != 'in_stock' or obs.get('condition') != 'new' or obs.get('holds'):
+                    continue
+                try:
+                    offer(obs, workflow['pricing'])
+                except (ValueError, KeyError) as error:
+                    research.append({'product_id':item['id'],'title':obs.get('title'),'source_url':obs.get('url'),'reason':str(error)})
+            result['pricing_research_candidates'] = research[:4]
+            result['pricing_policy'] = {key:workflow['pricing'].get(key) for key in ['mode','individual_sale_minimum','batch_policy','tiers','default_costs']}
     if role == 'publisher':
         result.pop('inbox')
     else:

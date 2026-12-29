@@ -501,6 +501,29 @@ class DailyProductsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'thread'):
             daily.reserve_reply(self.state, self.reply_package(row), NOW)
 
+    def test_negotiated_reply_cannot_cross_current_profit_floor(self):
+        from pricing import identity
+        self.enable_verified_replies()
+        policy=json.loads(Path(__file__).with_name('pricing-policy.json').read_text())
+        obs=self.product['source_observation'];evidence=self.state/'commercial-proof.json';evidence.write_text('fixture supplier cost and current market observations')
+        proof={'path':str(evidence),'sha256':daily.sha256(evidence)}
+        policy['evidence']={obs['url']:{'identity':identity(obs),'source_price':obs['selected_source_price'],
+            'observed_at':STAMP,'additional_costs_iqd':'0','costs_confirmed':True,'cost_evidence':proof,
+            'comparisons':[{'url':'https://'+host+'/exact-model','seller_name':host,'amount':'6000000','currency':'IQD',
+            'available':True,'exact_match':True,'delivery_included':False,'evidence':proof}
+            for host in ['seller-one.example','seller-two.example']]}}
+        self.workflow['pricing']=policy;self.save_workflow()
+        row=daily.record_sale(self.state,'enquiry',self.enquiry(text='Can you discount this product?',draft='5,419,999 IQD.'),NOW)
+        package={**self.reply_package(row),'offered_amount':'5419999','negotiation_reason':'Buyer explicitly requested a discount'}
+        with self.assertRaisesRegex(ValueError,'minimum'):
+            daily.reserve_reply(self.state,package,NOW)
+        row=daily.record_sale(self.state,'enquiry',self.enquiry(text='Can you discount this product?',draft='5,420,000 IQD.'),NOW)
+        package={**self.reply_package(row),'offered_amount':'5420000','negotiation_reason':'Buyer explicitly requested a discount'}
+        reply=daily.reserve_reply(self.state,package,NOW)
+        self.assertEqual(reply['offered_price']['amount'],'5420000')
+        with self.assertRaisesRegex(ValueError,'already'):
+            daily.reserve_reply(self.state,package,NOW)
+
     def test_matched_product_reply_requires_fresh_unchanged_quote_evidence(self):
         self.enable_verified_replies()
         row = daily.record_sale(self.state, 'enquiry', self.enquiry(text='New price question',

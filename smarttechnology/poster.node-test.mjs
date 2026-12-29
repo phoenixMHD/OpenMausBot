@@ -13,6 +13,13 @@ test('electronics poster uses only available verified facts',()=>{assert.equal(v
 
 test('delivery-exclusive prices remain explicit',()=>{assert.equal(validatePoster({...plan,price:{...plan.price,delivery_included:false}}).price.delivery_included,false);});
 
+test('manual batch artwork cannot advertise a unit price or free delivery',()=>{
+ const price={mode:'manual_quote',batch_only:true,currency:'IQD',delivery_included:false};
+ assert.equal(validatePoster({...plan,price}).price.mode,'manual_quote');
+ assert.throws(()=>validatePoster({...plan,price:{...price,amount:'5000'}}));
+ assert.throws(()=>validatePoster({...plan,price:{...price,delivery_included:true}}));
+});
+
 test('a poster accepts verified Sorani copy and the exact approved IQD price', () => {
   assert.equal(validatePoster(plan), plan);
   assert.equal(validatePoster({ ...plan, specifications: plan.specifications.slice(0, 2) }).specifications.length, 2);
@@ -57,5 +64,8 @@ test('native poster renders Sorani and preserves an existing output', { skip: pr
     const catalogue = renderPoster(source, source, source, file, join(folder, 'catalogue.png'));
     assert.equal(catalogue.presentation, 'catalogue');
     assert.equal(catalogue.product_redrawn, false);
+    writeFileSync(file, JSON.stringify({...plan,price:{mode:'manual_quote',batch_only:true,currency:'IQD',delivery_included:false}}));
+    const batch=renderPoster(source,source,source,file,join(folder,'batch.png'));
+    assert.equal(batch.price.mode,'manual_quote');assert.equal(batch.price.amount,undefined);
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });

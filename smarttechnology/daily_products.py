@@ -99,6 +99,8 @@ def verify_reply_price(text, price):
     for pattern in [rf'(?P<amount>{number})\s*(?P<currency>{currency})(?:ە|ی|اً|ا)?(?!\w)',
                     rf'(?<!\w)(?P<currency>{currency})\s*(?P<amount>{number})']:
         for match in re.finditer(pattern, text, re.IGNORECASE):
+            if price.get('mode') == 'manual_quote':
+                raise ValueError('Batch/manual quotes cannot advertise an automatic unit or batch price')
             amount = Decimal(match['amount'].translate(str.maketrans('', '', ',٬،')))
             if amount != Decimal(price['amount']) or names[match['currency'].upper()] != price['currency']:
                 raise ValueError('Reply price must use the verified selling amount and currency')
@@ -195,7 +197,10 @@ def read_ledger(state):
     return {'schema_version': 1, 'intents': intents}
 
 
-def sale_price(observation, workflow):
+def sale_price(observation, workflow, now=None):
+    if workflow.get('pricing', {}).get('mode') == 'negotiation_v1':
+        from pricing import offer
+        return offer(observation, workflow['pricing'], now)['sale_price']
     price = observation.get('selected_source_price') or {}
     amount = Decimal(price.get('amount', '0'))
     for rule in workflow.get('pricing', {}).get('automation_rules', []):
@@ -344,7 +349,7 @@ def product_hold(row, workflow, now):
     if obs.get('holds') or obs.get('availability') != 'in_stock' or not obs.get('condition'):
         return 'Source has unresolved stock, variant, condition or evidence holds'
     try:
-        sale_price(obs, workflow)
+        sale_price(obs, workflow, now)
     except (ValueError, KeyError) as error:
         return str(error)
     return None
@@ -367,7 +372,10 @@ def quote(state, product_id, now=None, collector=collect):
         'product_id': product_id, 'title': obs.get('title'), 'source_url': obs['url'],
         'source_observed_at': obs['observed_at'], 'source_fingerprint': source_fingerprint(obs),
         'condition': obs['condition'], 'availability': obs['availability'],
-        'specifications': obs.get('specifications', {}), 'sale_price': sale_price(obs, workflow)}
+        'specifications': obs.get('specifications', {}), 'sale_price': sale_price(obs, workflow, now)}
+    if workflow.get('pricing', {}).get('mode') == 'negotiation_v1':
+        from pricing import offer
+        result.update(offer(obs, workflow['pricing'], now))
     evidence = state / 'source-checks' / ('quote-' + str(uuid4()) + '.json')
     evidence.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     atomic_json(evidence, result)
@@ -551,9 +559,18 @@ def reserve_reply(state, package, now, pilot=False):
             observation = product['source_observation']
             if (not isinstance(quoted, dict) or not recent(quoted.get('observed_at'), now, 15) or quoted.get('product_id') != row['product_id']
                     or quoted.get('source_fingerprint') != source_fingerprint(observation)
-                    or quoted.get('sale_price') != sale_price(observation, workflow)):
+                    or quoted.get('sale_price') != sale_price(observation, workflow, now)):
                 raise ValueError('Reply quote must be fresh and match the exact product and current sale price')
-            verify_reply_price(row['draft'], quoted['sale_price'])
+            effective_price = quoted['sale_price']
+            if package.get('offered_amount') is not None:
+                from pricing import offer, negotiated
+                if workflow.get('pricing', {}).get('mode') != 'negotiation_v1':
+                    raise ValueError('Negotiation is not configured')
+                current = offer(observation, workflow['pricing'], now)
+                if quoted.get('negotiation') != current['negotiation']:
+                    raise ValueError('Negotiation bounds changed; obtain a new quote')
+                effective_price = negotiated(current, package['offered_amount'], package.get('negotiation_reason'))
+            verify_reply_price(row['draft'], effective_price)
         reply = {'id': str(uuid4()), 'channel': row['channel'], 'thread_id': row['thread_id'],
             'source_url': row['source_url'], 'inbound_fingerprint': row['inbound_fingerprint'],
             'text': row['draft'], 'pilot': pilot, 'status': 'uncertain', 'created_at': now.isoformat(),
@@ -562,6 +579,7 @@ def reserve_reply(state, package, now, pilot=False):
             'history': [{'at': now.isoformat(), 'detail': 'Saved before one native Send action'}]}
         if row.get('product_id'):
             reply.update(quote_evidence_path=str(evidence), quote_evidence_sha256=package['quote_evidence_sha256'])
+            reply.update(offered_price=effective_price, negotiation_reason=package.get('negotiation_reason'))
         replies.append(reply)
         atomic_json(state / 'sales.json', sales)
         return reply
@@ -634,9 +652,12 @@ def plan(state, now):
         commercials = {'sale_price': None, 'markup_amount': None, 'net_profit': None,
                        'profit_status': 'delivery_and_actual_costs_unconfirmed'}
         try:
-            price = sale_price(obs, workflow)
-            commercials.update(sale_price=price, markup_amount=str(Decimal(price['amount'])
-                - Decimal(obs['selected_source_price']['amount'])))
+            price = sale_price(obs, workflow, now)
+            commercials['sale_price'] = price
+            if price.get('mode') == 'manual_quote':
+                commercials['profit_status'] = 'batch_manual_quote_required'
+            else:
+                commercials['markup_amount'] = str(Decimal(price['amount']) - Decimal(obs['selected_source_price']['amount']))
         except (ValueError, KeyError):
             pass
         demand = sum(r.get('product_id') == row['id'] and r.get('stage') in {'new', 'qualified', 'quoted'}
@@ -715,7 +736,7 @@ def reserve(state, package, now, pilot=False):
             started = any(r.get('product_id') == row['id'] and r['network'] in paired and r['status'] in RESERVED for r in ledger['intents'])
             if not started and allowance(snapshot, ledger, now) < len(paired):
                 raise ValueError('Wait for two publication slots before starting a paired product post')
-        if package.get('source_fingerprint') != source_fingerprint(obs) or package.get('sale_price') != sale_price(obs, workflow):
+        if package.get('source_fingerprint') != source_fingerprint(obs) or package.get('sale_price') != sale_price(obs, workflow, now):
             raise ValueError('Source or sale price changed; rebuild the package')
         path = Path(package['media_path']).resolve()
         if not path.is_relative_to(state.resolve()) or not path.is_file():
