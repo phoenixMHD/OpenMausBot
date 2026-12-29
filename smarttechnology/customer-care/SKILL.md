@@ -35,7 +35,7 @@ Save the report as plain JSON through a quoted shell heredoc into source-checks/
 ## Ecity electronics partner
 
 Follow workflow.supplier_daily_targets and the helpers' remaining_by_supplier values; each supplier keeps its own allocation. Ecity images use workflow.suppliers.ecity.artwork and the exact background-removed source product. Do not redraw circuitry, erase genuine markings or invent technical facts. Product public_title omits private supplier shelf/SKU codes. Stock/variant/price/media review and duplicate/uncertain-send holds are unchanged.
-For Ecity, the approved selling price is source IQD price plus 20%, with delivery quoted separately (sale_price.delivery_included:false). Reflect that exact policy in artwork, captions, Marketplace descriptions and replies: «نرخی گەیاندن بە جیا دیاری دەکرێت.» Never promise included/free delivery, a supplier shipping rate, stock held locally, compatibility, warranty or delivery time without approved evidence. JibalZone's delivery-inclusive rule remains separate. Use exact fresh helper quotes, not these instructions, for amounts.
+Use the current configured pricing policy and exact fresh helper quote for BOTH suppliers. When pricing.mode is negotiation_v1, fixed-profit tiers and the batch/manual-quote policy replace all former Ecity percentage and JibalZone delivery-inclusive rules. New offers quote delivery separately: «نرخی گەیاندن بە جیا دیاری دەکرێت.» Preserve accepted customer quotations and confirmed orders. Never promise free/included delivery, a supplier shipping rate, local stock, compatibility, warranty or delivery time without approved evidence. Do not calculate a selling price from source cost yourself.
 
 
 ## Approved negotiation pricing
