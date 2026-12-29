@@ -37,3 +37,21 @@ class EditTests(unittest.TestCase):
   self.assertRaises(ValueError,edits.locate,self.state,'old',receipt|{'matched_media':False},NOW)
   edits.locate(self.state,'old',receipt,NOW)
   ledger=json.loads((self.state/'daily-ledger.json').read_text());self.assertEqual(len(ledger['intents']),1);self.assertEqual(ledger['intents'][0]['native_url'],original)
+
+ def test_missing_individual_discount_price_is_held_without_rewriting_copy(self):
+  self.intent.update(format='feed',native_url='https://www.facebook.com/SmartTechnology217/posts/pfbidOriginal/')
+  self.save()
+  products=json.loads((self.state/'products.json').read_text())
+  products['products']['p']['source_observation']['selected_source_price']['amount']='500000'
+  (self.state/'products.json').write_text(json.dumps(products))
+  plan=edits.plan(self.state,NOW)
+  self.assertEqual(plan['jobs'],[])
+  self.assertEqual(plan['holds'][0]['status'],'awaiting_discount_price')
+  with self.assertRaisesRegex(ValueError,'verified lower price'):
+   edits.reserve(self.state,self.package(),NOW)
+  self.assertFalse((self.state/'price-revisions.json').exists())
+
+ def test_discount_must_reduce_previous_price_even_without_a_discount_flag(self):
+  for amount in ['7200','8000']:
+   self.assertIsNotNone(edits.discount_blocker(self.intent,{'mode':'priced','sale_price':{'amount':amount}}))
+  self.assertIsNone(edits.discount_blocker(self.intent,{'mode':'priced','sale_price':{'amount':'7000'}}))

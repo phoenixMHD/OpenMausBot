@@ -28,6 +28,14 @@ def desired(obs, workflow, now):
                     and money(obs.get('selected_source_price', {}).get('amount', 0)) < money(workflow['pricing']['individual_sale_minimum']))}
 
 
+def discount_blocker(row, target):
+    if target['mode'] == 'manual_quote' and not target.get('batch_only'):
+        return 'A verified lower price is required; preserve the original copy instead of adding a quote notice'
+    if target['mode'] == 'priced' and money(target['sale_price']['amount']) >= money(row['sale_price']['amount']):
+        return 'A verified lower price is required for a discount correction'
+    return None
+
+
 def revision_key(intent_id, target):
     return hashlib.sha256(json.dumps([intent_id, target], sort_keys=True).encode()).hexdigest()
 
@@ -46,6 +54,9 @@ def plan(state, now):
         previous = next((r for r in revisions if r['key'] == key or r['intent_id'] == row['id'] and r['status'] == 'uncertain'), None)
         if previous:
             holds.append({'intent_id': row['id'], 'revision_id': previous['id'], 'status': previous['status']})
+            continue
+        if reason := discount_blocker(row, target):
+            holds.append({'intent_id': row['id'], 'status': 'awaiting_discount_price', 'reason': reason})
             continue
         jobs.append({'intent_id': row['id'], 'product_id': row['product_id'], 'network': row['network'],
                      'format': row.get('format', 'feed'), 'native_url': row.get('native_url'),
@@ -89,6 +100,8 @@ def reserve(state, package, now):
         evidence(state, package.get('prior_evidence_path'), package.get('prior_evidence_sha256'))
         obs = load(state/'products.json')['products'][row['product_id']]['source_observation']
         target = desired(obs, load(state/'workflow.json'), now)
+        if reason := discount_blocker(row, target):
+            raise ValueError(reason)
         caption = package.get('caption')
         if not isinstance(caption, str) or not 20 <= len(caption) <= 2200:
             raise ValueError('Supply the reviewed complete corrected caption')
