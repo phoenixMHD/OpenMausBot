@@ -32,6 +32,7 @@ def employee_context(state, role, candidate_limit=12):
         'publishing_helper': str(Path(workflow['daily']['script']).with_name('native_feeds.py')) if workflow['daily'].get('provider') == 'meta' else workflow['daily']['script'],
         'artwork_helper': str(Path(workflow['daily']['script']).with_name('prepare-artwork.mjs')),
         'message_time_script': str(Path(workflow['daily']['script']).with_name('message-time.mjs')),
+        'caption_edit_script': str(Path(workflow['daily']['script']).with_name('caption-edit.mjs')),
         'helper_usage': 'python3 DAILY_HELPER plan --state STATE_FOLDER; quote requires --product SAVED_ID; snapshot requires --input INPUT.json and validates canonical fields before saving metricool.json',
         'snapshot_fields': ['brand_id', 'identity_verified', 'observed_at', 'connections', 'quota', 'posts'],
         'brand': workflow.get('metricool_brand'),
