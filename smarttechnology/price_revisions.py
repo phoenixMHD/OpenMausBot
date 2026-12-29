@@ -61,6 +61,24 @@ def evidence(state, path, expected):
         raise ValueError('Unchanged private native evidence is required')
 
 
+def locate(state, intent_id, receipt, now):
+    with locked(state):
+        ledger = read_ledger(state)
+        row = next(r for r in ledger['intents'] if r['id'] == intent_id)
+        if (row['status'] != 'published' or receipt.get('intent_id') != intent_id
+                or receipt.get('product_id') != row['product_id'] or receipt.get('verified') is not True
+                or not native_url(receipt.get('native_url'), row['network'], row.get('format'))
+                or not all(receipt.get(k) is True for k in ['matched_account', 'matched_product', 'matched_media', 'matched_price'])):
+            raise ValueError('An actual account/product/media/price match to this published item is required')
+        evidence(state, receipt.get('evidence_path'), receipt.get('evidence_sha256'))
+        if row.get('native_url') and not same_url(row['native_url'], receipt['native_url']):
+            raise ValueError('An existing different native binding cannot be replaced')
+        row['native_url'] = receipt['native_url']
+        row.setdefault('history', []).append({'at': now.isoformat(), 'price_correction_location': receipt})
+        atomic_json(state/'daily-ledger.json', ledger)
+        return {'intent_id': intent_id, 'native_url': row['native_url'], 'creates_posts': False}
+
+
 def reserve(state, package, now):
     with locked(state):
         row = next(r for r in read_ledger(state)['intents'] if r['id'] == package['intent_id'])
@@ -142,15 +160,18 @@ def result(state, revision_id, receipt, now):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['plan', 'reserve', 'result'])
+    parser.add_argument('action', choices=['plan', 'locate', 'reserve', 'result'])
     parser.add_argument('--state', type=Path, required=True)
     parser.add_argument('--input', type=Path)
     parser.add_argument('--revision')
+    parser.add_argument('--intent')
     args = parser.parse_args()
     value = load(args.input) if args.input and args.input.stat().st_size <= 65536 else None
     now = datetime.now(timezone.utc)
     if args.action == 'plan':
         output = plan(args.state, now)
+    elif args.action == 'locate' and value and args.intent:
+        output = locate(args.state, args.intent, value, now)
     elif args.action == 'reserve' and value:
         output = reserve(args.state, value, now)
     elif args.action == 'result' and value and args.revision:

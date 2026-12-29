@@ -29,3 +29,11 @@ class EditTests(unittest.TestCase):
   edits.result(self.state,r['id'],receipt,NOW)
   self.assertRaises(ValueError,edits.reserve,self.state,self.package(),NOW)
   self.assertEqual(len(json.loads((self.state/'daily-ledger.json').read_text())['intents']),1)
+ def test_missing_native_binding_requires_exact_verified_evidence_and_no_new_post(self):
+  original=self.intent['native_url'];self.intent['native_url']=None;self.save();p=self.state/'located.json';p.write_text('Actual native item observation')
+  receipt={'intent_id':'old','product_id':'p','verified':True,'native_url':original,
+    'matched_account':True,'matched_product':True,'matched_media':True,'matched_price':True,
+    'evidence_path':str(p),'evidence_sha256':hashlib.sha256(p.read_bytes()).hexdigest()}
+  self.assertRaises(ValueError,edits.locate,self.state,'old',receipt|{'matched_media':False},NOW)
+  edits.locate(self.state,'old',receipt,NOW)
+  ledger=json.loads((self.state/'daily-ledger.json').read_text());self.assertEqual(len(ledger['intents']),1);self.assertEqual(ledger['intents'][0]['native_url'],original)
