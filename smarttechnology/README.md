@@ -464,6 +464,19 @@ The owner-approved several-check fallback uses `--inbox-several`: Narin runs at
 bounded inbox work passes using Luna, not an instant event trigger or a zero-token
 background monitor. The extra routine does not run again at startup.
 
+For the existing customer-care routine, set `durationMinutes: 10` and
+`timeoutMinutes: 10` through `PATCH /api/routines/{id}`, resolving its ID from
+`workflow.specialists.workers.customer_care` and the existing inbox routine.
+The duration is a suggested work budget; only the explicit timeout replaces the
+host's longer default stop limit. Preserve its schedule, enabled state, model,
+account and reply safeguards. Prepend instructions to inspect for at most three
+active minutes, checkpoint partial/blocked coverage through `inbox-report`, and
+save and exit by minute eight. Verify the saved fields by reading the routine
+back; retain private before/after receipts. A partial inbox is not zero enquiries.
+A read-only capture verifies reporting, not forced-timeout enforcement.
+The 09:00 manager handoff does not run while Saman's publication routine is paused;
+Narin's independent 14:00/19:00 checks remain enabled.
+
 Specialists start with `employee_context.py`, a compact projection of existing state
 and exact helper paths, rather than reading accumulated ledgers or helper source.
 Azad saves observed quota/connection evidence using the existing daily helper
@@ -496,6 +509,13 @@ Checked inbox coverage includes the exact `list_text` returned by the scoped
 rendered-text read, ending before `Assign this conversation`. The report helper
 rejects names absent from that list and rejects conversation-history text. This
 prevents an open conversation's historical senders becoming invented inbox rows.
+Business enquiry counts use canonical row classifications and exclude only the
+configured, saved owner test. An unresolved test timestamp holds that reply, not
+the business count. Unknown real rows or incomplete channel coverage still require
+null. Definite counts must equal fresh potential-enquiry rows in the observed
+Messenger/Instagram lists; they are not a whole-account total. Reply timestamp,
+identity, pricing and duplicate/uncertain-send guards remain independent.
+
 
 Each checked channel also retains its actual `route_url`: Messenger and Instagram
 must use their own inbox paths. The helper rejects All messages as a substitute

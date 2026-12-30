@@ -269,6 +269,7 @@ def save_inbox_report(state, report, now):
     sales = load(state / 'sales.json', {'enquiries': []})
     test = inbox.get('controlled_test', {})
     unclassified = False
+    relevant = 0
     for channel in ['messenger', 'instagram']:
         row = coverage.get(channel, {})
         if row.get('status') not in {'checked', 'blocked', 'unattempted'}:
@@ -292,12 +293,15 @@ def save_inbox_report(state, report, now):
             classification = entry['classification']
             if not isinstance(classification, str) or not classification.strip():
                 raise ValueError(f'{channel}: record an actual classification or unknown')
-            unclassified |= classification.strip().casefold() in {'unknown', 'unclear', 'unclassified'}
+            classification = classification.split(';', 1)[0].strip().casefold()
+            excluded_test = False
             if (row['status'] == 'checked' and test.get('owner_display_name') == entry['participant']
                     and test.get('channel') == ('facebook' if channel == 'messenger' else 'instagram')):
                 preview = ' '.join(str(entry['preview']).split()).rstrip('…').strip()
                 saved = next((e for e in sales.get('enquiries', []) if e.get('channel') == test['channel']
                               and e.get('thread_id') == test.get('thread_id')), {})
+                excluded_test = (test.get('owner_approved') is True and saved.get('is_test') is True
+                                 and classification == 'owner test')
                 if preview and not preview.startswith(('You:', 'You sent ')):
                     inspected = next((item for item in report.get('inspected_threads', [])
                         if item.get('channel') == test['channel'] and item.get('thread_id') == test.get('thread_id')), {})
@@ -305,10 +309,13 @@ def save_inbox_report(state, report, now):
                     if not isinstance(text, str) or not ' '.join(text.split()).startswith(preview):
                         raise ValueError(f'{channel}: inspect the owner-test latest inbound instead of skipping its identity')
                     if inspected.get('latest_inbound_at') is None:
-                        unclassified = True
+                        unclassified |= not excluded_test
                     elif (not saved or inbound_fingerprint({**saved, 'text': text,
                             'message_at': inspected['latest_inbound_at']}) != inbound_fingerprint(saved)):
                         raise ValueError(f'{channel}: record the inspected owner-test inbound before reporting completion')
+            unclassified |= (classification not in {'owner test', 'old/off-topic', 'non_enquiry', 'fresh potential enquiry'}
+                             or classification == 'owner test' and not excluded_test)
+            relevant += classification == 'fresh potential enquiry'
     counts = report.get('counts', {})
     for key in ['relevant_enquiries', 'drafts', 'sent']:
         if key not in counts or (counts[key] is not None and (type(counts[key]) is not int or counts[key] < 0)):
@@ -317,6 +324,8 @@ def save_inbox_report(state, report, now):
         raise ValueError('Incomplete coverage requires unknown relevant enquiries')
     if unclassified and counts['relevant_enquiries'] is not None:
         raise ValueError('Unclassified inbox rows require unknown relevant enquiries, not a definite count')
+    if not unclassified and counts['relevant_enquiries'] is not None and counts['relevant_enquiries'] != relevant:
+        raise ValueError('Enquiry count must match the classified customer rows, excluding verified owner tests')
     with locked(state):
         atomic_json(state / 'inbox-check.json', report)
     return load(state / 'inbox-check.json')

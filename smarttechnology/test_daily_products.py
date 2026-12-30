@@ -579,7 +579,7 @@ class DailyProductsTests(unittest.TestCase):
 
     def inbox_report(self, classification='unknown', preview='بە چەند'):
         return {'observed_at': STAMP, 'coverage': {channel: {'status': 'checked', 'visible_rows': [
-            {'participant': 'Owner test', 'preview': preview, 'latest': 'Today', 'classification': classification}],
+            {'participant': 'Owner test', 'preview': preview, 'latest': 'Today', 'classification': 'non_enquiry' if channel == 'instagram' and classification == 'owner test' else classification}],
             'list_text': 'Owner test\n' + preview + '\nToday', 'evidence': 'fixture',
             'route_url': 'https://business.facebook.com/latest/inbox/' + route}
             for channel, route in [('messenger', 'messenger'), ('instagram', 'instagram_direct')]},
@@ -591,6 +591,27 @@ class DailyProductsTests(unittest.TestCase):
             daily.save_inbox_report(self.state, report, NOW)
         report['counts']['relevant_enquiries'] = None
         self.assertEqual(daily.save_inbox_report(self.state, report, NOW), report)
+
+    def test_excluded_owner_timestamp_does_not_hide_a_real_customer_count(self):
+        self.enable_verified_replies()
+        report = self.inbox_report('owner test')
+        report['inspected_threads'] = [{'channel': 'facebook', 'thread_id': 'thread1',
+            'latest_inbound_text': 'بە چەند', 'latest_inbound_at': None}]
+        report['coverage']['instagram']['visible_rows'][0].update(participant='Customer',
+            classification='fresh potential enquiry')
+        report['coverage']['instagram']['list_text'] = 'Customer\nبە چەند\nToday'
+        report['counts']['relevant_enquiries'] = 1
+        before = (self.state/'sales.json').read_bytes()
+        self.assertEqual(daily.save_inbox_report(self.state, report, NOW), report)
+        self.assertEqual((self.state/'sales.json').read_bytes(), before)
+        report['counts']['relevant_enquiries'] = 0
+        with self.assertRaisesRegex(ValueError, 'count|classification'):
+            daily.save_inbox_report(self.state, report, NOW)
+
+    def test_unknown_prose_and_unverified_test_labels_cannot_report_zero(self):
+        for label in ['unknown; attachment needs review', 'owner test', 'Unclear: missing context']:
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, 'unknown|unclassified|Unclassified'):
+                daily.save_inbox_report(self.state, self.inbox_report(label), NOW)
 
     def test_owner_test_new_preview_requires_inspection_without_counting_a_lead(self):
         self.enable_verified_replies()
@@ -606,9 +627,6 @@ class DailyProductsTests(unittest.TestCase):
         self.assertEqual(daily.save_inbox_report(self.state, report, NOW), report)
         self.assertEqual(daily.sales_summary(daily.load(self.state / 'sales.json'))['product_enquiries'], 0)
         report['inspected_threads'][0]['latest_inbound_at'] = None
-        with self.assertRaisesRegex(ValueError, 'unknown'):
-            daily.save_inbox_report(self.state, report, NOW)
-        report['counts']['relevant_enquiries'] = None
         self.assertEqual(daily.save_inbox_report(self.state, report, NOW), report)
 
     def test_customer_context_supplies_latest_owner_turn_without_exposing_it_to_publisher(self):
