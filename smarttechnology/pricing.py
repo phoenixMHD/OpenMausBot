@@ -47,6 +47,7 @@ def offer(obs, policy, now=None):
         if (reference.get('owner_approved') is not True
                 or reference.get('basis') != 'supplier_reference_plus_configured_addition'
                 or reference.get('identity') != identity(obs) or reference.get('source_price') != source
+                or type(reference.get('delivery_included')) is not bool
                 or not obs.get('sku') or obs.get('condition') != 'new'
                 or obs.get('availability') != 'in_stock' or obs.get('holds')):
             raise ValueError('Owner approval and an exact available supplier reference are required')
@@ -63,7 +64,7 @@ def offer(obs, policy, now=None):
         if step <= 0:
             raise ValueError('Positive IQD rounding is required')
         total = ((cost + money(tier['advertised_profit'])) / step).to_integral_value(rounding=ROUND_CEILING) * step
-        return {'sale_price': {'amount': str(total), 'currency': 'IQD', 'delivery_included': False},
+        return {'sale_price': {'amount': str(total), 'currency': 'IQD', 'delivery_included': reference['delivery_included']},
                 'negotiation': None, 'pricing_basis': 'owner_supplier_reference', 'profit_verified': False,
                 'evidence_observed_at': reference['observed_at']}
     evidence = policy.get('evidence', {}).get(obs.get('url'), {})

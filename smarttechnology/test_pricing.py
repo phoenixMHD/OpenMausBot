@@ -59,6 +59,7 @@ class PricingTests(unittest.TestCase):
   self.obs.update(sku='exact-sku',condition='new',availability='in_stock',holds=[],observed_at=NOW.isoformat())
   self.obs['selected_source_price']['amount']='1300000'
   self.policy['reference_evidence']={self.obs['url']:{'owner_approved':True,'basis':'supplier_reference_plus_configured_addition',
+   'delivery_included':False,
    'identity':pricing.identity(self.obs),'source_price':copy.deepcopy(self.obs['selected_source_price']),
    'observed_at':NOW.isoformat(),'source_evidence':self.proof('source-reference'),'owner_evidence':self.proof('owner-reference')}}
  def test_owner_reference_uses_existing_fixed_addition_without_claiming_private_profit(self):
@@ -67,7 +68,7 @@ class PricingTests(unittest.TestCase):
   self.assertFalse(x['profit_verified']);self.assertEqual(x['pricing_basis'],'owner_supplier_reference')
  def test_reference_cannot_bypass_approval_stock_freshness_or_exact_source_proof(self):
   self.approve_reference();original=copy.deepcopy(self.policy);obs=copy.deepcopy(self.obs)
-  for change in [{'owner_approved':False},{'observed_at':'2020-01-01T00:00:00+00:00'},{'basis':'invented'}]:
+  for change in [{'owner_approved':False},{'observed_at':'2020-01-01T00:00:00+00:00'},{'basis':'invented'},{'delivery_included':None}]:
    self.policy=copy.deepcopy(original);self.policy['reference_evidence'][self.obs['url']].update(change)
    self.assertRaises(ValueError,self.offer)
   self.policy=original
@@ -75,3 +76,7 @@ class PricingTests(unittest.TestCase):
    self.obs={**obs,**change};self.assertRaises(ValueError,self.offer)
   self.obs=obs;Path(self.policy['reference_evidence'][self.obs['url']]['source_evidence']['path']).write_text('changed')
   self.assertRaises(ValueError,self.offer)
+ def test_reference_preserves_explicit_existing_delivery_promise_without_negotiation(self):
+  self.approve_reference();self.policy['reference_evidence'][self.obs['url']]['delivery_included']=True
+  result=self.offer();self.assertTrue(result['sale_price']['delivery_included'])
+  self.assertRaises(ValueError,pricing.negotiated,result,'1450000','Buyer requested a discount')
