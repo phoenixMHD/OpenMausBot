@@ -833,6 +833,8 @@ For an owner-approved unchanged-price correction, restore_original_copy restores
 
 discount_caption builds short genuine-discount copy by replacing monetary amounts inside the original wording, not dropping price-bearing lines. This preserves inline product facts and enquiry instructions, rejects changed currencies or non-reductions and checks every quoted amount. Source copy contains at most one empty paragraph before native staging.
 
+Text-only original-copy restoration may reuse its unchanged reviewed original poster when the fresh supplier record has missing_image. Original poster/cutout hashes and the existing background-removal receipt must pass; other source holds remain blocking. This does not clear the catalogue hold or enable source-less new artwork/publication.
+
 ### Existing-caption replacement
 
 `caption-edit.mjs select|verify INPUT.json` binds an existing Meta composer URL, observed original caption and reviewed replacement. The select script checks the unique editable field and preserves changed drafts; it selects the complete DOM range without changing text. The employee then types through the existing browser tool with `clear:false` and runs verify. Only an exact replacement may reach the separate correction reservation/Save/readback path. This avoids agent-browser 0.39 assigning `.value` on a contenteditable element, which prepended text while retaining the old price. No new dependency, browser profile change or publication retry is required.

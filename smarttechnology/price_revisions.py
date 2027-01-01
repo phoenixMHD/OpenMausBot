@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
-from daily_products import load, locked, read_ledger, sha256, verify_reply_price, recent
+from daily_products import load, locked, read_ledger, sha256, verify_reply_price, recent, validate_background_removal
 from collect_products import atomic_json
 from native_repurpose import native_url
 from pricing import offer, money
@@ -131,6 +131,14 @@ def reserve(state, package, now):
             current = row.get('current_advertised_offer', {})
             previous = next((r for r in data['revisions'] if r['id'] == current.get('revision_id')), None)
             source = obs.get('selected_source_price', {})
+            source_holds = obs.get('holds', [])
+            if 'missing_image' in source_holds:
+                media_review = row.get('media_review') or {}
+                evidence(state, row.get('media_path'), media_review.get('sha256'))
+                if media_review.get('passed') is not True:
+                    raise ValueError('The unchanged original image needs its verified review')
+                validate_background_removal(state, Path(row['media_path']), media_review)
+                source_holds = [hold for hold in source_holds if hold != 'missing_image']
             if (not isinstance(review, dict) or review.get('approved') is not True or review.get('intent_id') != row['id']
                     or review.get('previous_revision_id') != current.get('revision_id') or current.get('mode') != 'manual_quote'
                     or not previous or previous['intent_id'] != row['id'] or previous['status'] != 'edited'
@@ -138,7 +146,7 @@ def reserve(state, package, now):
                     or review.get('original_caption') != row['caption'] or review.get('sale_price') != row['sale_price']
                     or not obs.get('sku') or review.get('source_sku') != obs['sku'] or row.get('sku') != obs['sku']
                     or review.get('source_url') != obs.get('url') or supplier_hold(obs, workflow)
-                    or obs.get('holds') or obs.get('availability') != 'in_stock' or obs.get('condition') != 'new'
+                    or source_holds or obs.get('availability') != 'in_stock' or obs.get('condition') != 'new'
                     or not recent(obs.get('observed_at'), now, 15) or source.get('currency') != row['sale_price']['currency']
                     or not money(workflow['pricing']['individual_sale_minimum']) <= money(source.get('amount')) <= money(row['sale_price']['amount'])):
                 raise ValueError('Restore only owner-approved original non-batch feed copy at its unchanged price with fresh exact stock evidence')
@@ -168,7 +176,6 @@ def reserve(state, package, now):
             media = Path(package.get('media_path', '')).resolve()
             review = package.get('media_review', {})
             evidence(state, media, review.get('sha256'))
-            from daily_products import validate_background_removal
             validate_background_removal(state, media, review)
             if review.get('passed') is not True:
                 raise ValueError('Review the corrected artwork before editing')

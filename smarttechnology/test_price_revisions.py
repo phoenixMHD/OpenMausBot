@@ -181,3 +181,22 @@ class EditTests(unittest.TestCase):
   for new in [{'amount':'500000','currency':'IQD'},{'amount':'0','currency':'IQD'},{'amount':'450000','currency':'USD'}]:
    self.assertRaises(ValueError,edits.discount_caption,'Product 500,000 IQD',old,new)
   self.assertRaises(ValueError,edits.discount_caption,'Product 600,000 IQD',old,{'amount':'450000','currency':'IQD'})
+
+ def old_reviewed_media(self):
+  poster=self.state/'original-poster.png';poster.write_bytes(b'original reviewed poster')
+  cutout=self.state/'original-cutout.png';cutout.write_bytes(b'original reviewed transparent cutout')
+  digest=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+  self.intent.update(media_path=str(poster),media_review={'passed':True,'sha256':digest(poster),
+   'render_receipt':{'background_removed':True,'transparent_fraction':0.4,'media_sha256':digest(poster),
+    'cutout_path':str(cutout),'cutout_sha256':digest(cutout)}});self.save()
+  path=self.state/'products.json';data=json.loads(path.read_text());data['products']['p']['source_observation']['holds']=['missing_image'];path.write_text(json.dumps(data))
+  return poster
+
+ def test_copy_only_can_keep_verified_original_artwork_when_supplier_image_is_missing(self):
+  package=self.copy_restore();self.old_reviewed_media();self.assertTrue(edits.reserve(self.state,package,NOW)['copy_only'])
+
+ def test_missing_source_image_requires_unchanged_verified_original_cutout_and_keeps_other_holds(self):
+  package=self.copy_restore();poster=self.old_reviewed_media();poster.write_bytes(b'tampered')
+  self.assertRaises(ValueError,edits.reserve,self.state,package,NOW)
+  self.old_reviewed_media();path=self.state/'products.json';data=json.loads(path.read_text());data['products']['p']['source_observation']['holds'].append('ambiguous_variant');path.write_text(json.dumps(data))
+  self.assertRaises(ValueError,edits.reserve,self.state,package,NOW)
