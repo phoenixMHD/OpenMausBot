@@ -173,10 +173,20 @@ def result(state, revision_id, receipt, now):
             evidence(state, receipt.get('evidence_path'), receipt.get('evidence_sha256'))
             if receipt.get('verified') is not True or not same_url(receipt.get('native_url'), row['native_url']):
                 raise ValueError('Independently verify the same native item')
-            if receipt['status'] == 'edited' and (receipt.get('caption') != row['caption']
-                    or receipt.get('image_status') not in {'corrected', 'unchanged_with_explicit_notice'}):
-                raise ValueError('Read back the exact caption and actual image state')
             original = next(r for r in read_ledger(state)['intents'] if r['id'] == row['intent_id'])
+            if receipt['status'] == 'edited':
+                if receipt.get('caption') != row['caption']:
+                    evidence(state, receipt.get('formatting_review_path'), receipt.get('formatting_review_sha256'))
+                    review = load(Path(receipt['formatting_review_path']))
+                    if (original.get('format', 'feed') != 'feed'
+                            or receipt.get('caption') != re.sub(r'\n{4,}', '\n\n\n', row['caption'])
+                            or not isinstance(review, dict) or review.get('approved') is not True
+                            or review.get('normalization') != 'meta_empty_paragraph_collapse'
+                            or review.get('revision_id') != row['id'] or review.get('reserved_caption') != row['caption']
+                            or review.get('observed_caption') != receipt['caption']):
+                        raise ValueError('Only reviewed Meta empty-paragraph collapse can reconcile a different feed readback')
+                if receipt.get('image_status') not in {'corrected', 'unchanged_with_explicit_notice'}:
+                    raise ValueError('Read back the actual image state')
             if (receipt['status'] == 'edited' and original.get('format') == 'marketplace'
                     and row['mode'] == 'manual_quote' and receipt.get('native_offer_status') != 'individual_offer_disabled'):
                 raise ValueError('A batch/manual-only listing cannot retain an active old numerical individual offer')
@@ -190,6 +200,7 @@ def result(state, revision_id, receipt, now):
                 history.append({'revision_id': row['id'], 'at': now.isoformat(),
                     'previous_current_offer': original.get('current_advertised_offer'), 'receipt': receipt})
             original['current_advertised_offer'] = {key: row.get(key) for key in ['mode', 'sale_price', 'caption', 'media_path', 'media_review']}
+            original['current_advertised_offer']['caption'] = receipt['caption']
             original['current_advertised_offer'].update(image_status=receipt['image_status'], revision_id=row['id'])
             atomic_json(state/'daily-ledger.json', ledger)
         atomic_json(state/'price-revisions.json', data)

@@ -103,3 +103,31 @@ class EditTests(unittest.TestCase):
   self.assertRaises(ValueError,edits.reserve,self.state,package,NOW)
   data['revisions'][0]['status']='failed';data['revisions'][0]['history'][-1]['receipt']['save_attempted']=True
   (self.state/'price-revisions.json').write_text(json.dumps(data));self.assertRaises(ValueError,edits.reserve,self.state,package,NOW)
+
+ def paragraph_receipt(self):
+  self.intent.update(format='feed',native_url='https://www.facebook.com/SmartTechnology217/posts/pfbidOriginal/');self.save()
+  first=edits.reserve(self.state,self.package()|{'caption':'Relay product\n\n\n\n\nBatch orders only; contact us for a manual quote.'},NOW)
+  observed=first['caption'].replace('\n\n\n\n\n','\n\n\n');p=self.state/'paragraph-after.json';p.write_text(observed)
+  review=self.state/'paragraph-review.json';review.write_text(json.dumps({'approved':True,'normalization':'meta_empty_paragraph_collapse',
+   'revision_id':first['id'],'reserved_caption':first['caption'],'observed_caption':observed}))
+  return first,{'status':'edited','verified':True,'native_url':self.intent['native_url'],'caption':observed,
+   'image_status':'unchanged_with_explicit_notice','evidence_path':str(p),'evidence_sha256':hashlib.sha256(p.read_bytes()).hexdigest(),
+   'formatting_review_path':str(review),'formatting_review_sha256':hashlib.sha256(review.read_bytes()).hexdigest()}
+
+ def test_reviewed_meta_paragraph_reconciliation_preserves_reservation_and_actual_readback(self):
+  first,receipt=self.paragraph_receipt();edits.result(self.state,first['id'],receipt,NOW)
+  saved=json.loads((self.state/'price-revisions.json').read_text())['revisions'][0]
+  self.assertEqual(saved['caption'],first['caption']);self.assertEqual(saved['status'],'edited')
+  ledger=json.loads((self.state/'daily-ledger.json').read_text());self.assertEqual(len(ledger['intents']),1)
+  self.assertEqual(ledger['intents'][0]['current_advertised_offer']['caption'],receipt['caption'])
+
+ def test_paragraph_reconciliation_refuses_changed_content_missing_review_and_tampering(self):
+  first,receipt=self.paragraph_receipt()
+  for change in [{'caption':receipt['caption']+' New claim'},
+                 {'caption':receipt['caption'].replace('\n\n\n','\n\n')},{'formatting_review_path':None}]:
+   self.assertRaises(ValueError,edits.result,self.state,first['id'],receipt|change,NOW)
+  self.intent['format']='marketplace';self.save()
+  self.assertRaises(ValueError,edits.result,self.state,first['id'],receipt,NOW)
+  self.intent['format']='feed';self.save()
+  Path(receipt['formatting_review_path']).write_text('tampered')
+  self.assertRaises(ValueError,edits.result,self.state,first['id'],receipt,NOW)
