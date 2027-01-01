@@ -131,3 +131,53 @@ class EditTests(unittest.TestCase):
   self.intent['format']='feed';self.save()
   Path(receipt['formatting_review_path']).write_text('tampered')
   self.assertRaises(ValueError,edits.result,self.state,first['id'],receipt,NOW)
+
+ def copy_restore(self):
+  self.intent.update(format='feed',sku='part',native_url='https://www.facebook.com/SmartTechnology217/posts/pfbidOriginal/',
+   sale_price={'amount':'240000','currency':'IQD','delivery_included':False},caption='Relay product\n240,000 IQD',
+   current_advertised_offer={'mode':'manual_quote','revision_id':'legacy'})
+  self.save();workflow=json.loads((self.state/'workflow.json').read_text());workflow['suppliers']={'ecity':{'enabled':True,'asset_reuse_permission':{'status':'owner_confirmed'}}}
+  (self.state/'workflow.json').write_text(json.dumps(workflow));products=json.loads((self.state/'products.json').read_text())
+  products['products']['p']['source_observation'].update(sku='part',condition='new',availability='in_stock',holds=[],observed_at=NOW.isoformat(),selected_source_price={'amount':'200000','currency':'IQD'})
+  (self.state/'products.json').write_text(json.dumps(products));(self.state/'price-revisions.json').write_text(json.dumps({'revisions':[{'id':'legacy','key':'legacy-manual-quote','intent_id':'old','status':'edited','mode':'manual_quote','batch_only':False}]}))
+  review=self.state/'copy-review.json';review.write_text(json.dumps({'approved':True,'intent_id':'old','previous_revision_id':'legacy',
+   'original_caption':self.intent['caption'],'sale_price':self.intent['sale_price'],'source_sku':'part','source_url':'https://ecity-iq.com/p/part'}))
+  return self.package()|{'operation':'restore_original_copy','caption':self.intent['caption'],'discount_claim':False,
+   'image_status':'unchanged','copy_review_path':str(review),'copy_review_sha256':hashlib.sha256(review.read_bytes()).hexdigest()}
+
+ def test_owner_copy_restoration_keeps_original_price_without_a_discount_or_new_publication(self):
+  package=self.copy_restore();first=edits.reserve(self.state,package,NOW)
+  self.assertTrue(first['copy_only']);self.assertEqual(first['sale_price'],self.intent['sale_price'])
+  p=self.state/'copy-after.json';p.write_text(package['caption']);edits.result(self.state,first['id'],{
+   'status':'edited','verified':True,'native_url':self.intent['native_url'],'caption':package['caption'],
+   'image_status':'unchanged','evidence_path':str(p),'evidence_sha256':hashlib.sha256(p.read_bytes()).hexdigest()},NOW)
+  ledger=json.loads((self.state/'daily-ledger.json').read_text());self.assertEqual(len(ledger['intents']),1)
+  self.assertEqual(ledger['intents'][0]['sale_price'],self.intent['sale_price']);self.assertRaises(ValueError,edits.reserve,self.state,package,NOW)
+
+ def test_copy_restoration_rejects_price_claims_changes_and_marketplace(self):
+  package=self.copy_restore()
+  for change in [{'caption':'Relay product\n250,000 IQD'},{'discount_claim':True},{'image_status':'corrected'},{'copy_review_path':None}]:
+   self.assertRaises(ValueError,edits.reserve,self.state,package|change,NOW)
+  self.intent['format']='marketplace';self.save();self.assertRaises(ValueError,edits.reserve,self.state,package,NOW)
+
+ def test_copy_restoration_preserves_batch_stock_identity_and_freshness_gates(self):
+  package=self.copy_restore();path=self.state/'products.json';original=json.loads(path.read_text())
+  for change in [{'sku':'different'},{'availability':'out_of_stock'},{'observed_at':'2020-01-01T00:00:00+00:00'},
+                 {'selected_source_price':{'amount':'50000','currency':'IQD'}},{'selected_source_price':{'amount':'300000','currency':'IQD'}}]:
+   data=json.loads(json.dumps(original));data['products']['p']['source_observation'].update(change);path.write_text(json.dumps(data))
+   self.assertRaises(ValueError,edits.reserve,self.state,package,NOW)
+
+ def test_discount_copy_preserves_inline_product_facts_and_replaces_only_the_amount(self):
+  original='MacBook Air 13.6-inch، 16GB RAM و شاشەی 13.6-inch. بە IQD 2,795,998، گەیاندن لەخۆدەگرێت. بۆ زانیاری زیاتر پەیوەندیمان پێوە بکەن.'
+  caption=edits.discount_caption(original,{'amount':'2795998','currency':'IQD'},
+   {'amount':'2555000','currency':'IQD','delivery_included':True})
+  self.assertIn(original.replace('2,795,998','2,555,000'),caption);self.assertNotIn('2,795,998',caption)
+  plain='Honor company product\nپەیوەندیمان پێوە بکەن.'
+  self.assertIn(plain,edits.discount_caption(plain,{'amount':'500000','currency':'IQD'},
+   {'amount':'450000','currency':'IQD','delivery_included':False}))
+
+ def test_discount_copy_cannot_claim_a_non_discount_change_currency_or_hide_other_prices(self):
+  old={'amount':'500000','currency':'IQD'}
+  for new in [{'amount':'500000','currency':'IQD'},{'amount':'0','currency':'IQD'},{'amount':'450000','currency':'USD'}]:
+   self.assertRaises(ValueError,edits.discount_caption,'Product 500,000 IQD',old,new)
+  self.assertRaises(ValueError,edits.discount_caption,'Product 600,000 IQD',old,{'amount':'450000','currency':'IQD'})

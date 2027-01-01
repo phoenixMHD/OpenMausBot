@@ -6,14 +6,36 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
-from daily_products import load, locked, read_ledger, sha256, verify_reply_price
+from daily_products import load, locked, read_ledger, sha256, verify_reply_price, recent
 from collect_products import atomic_json
 from native_repurpose import native_url
 from pricing import offer, money
+from supplier_policy import supplier_hold
 
 
 def same_url(a, b):
     return str(a).replace('https://www.', 'https://').rstrip('/') == str(b).replace('https://www.', 'https://').rstrip('/')
+
+
+def discount_caption(original, previous, price):
+    if (previous.get('currency') != 'IQD' or price.get('currency') != 'IQD'
+            or not 0 < money(price.get('amount')) < money(previous.get('amount'))):
+        raise ValueError('A positive verified IQD reduction is required')
+    verify_reply_price(original, previous)
+    amount = f"{money(price['amount']):,}"
+    pattern = re.compile(r'(?:(?:IQD|USD|\$)\s*(?P<before>\d(?:[\d,٬،.]*\d)?)|(?P<after>\d(?:[\d,٬،.]*\d)?)\s*(?:IQD|USD|دینار|دينار|دولار|\$))', re.I)
+    def replace(match):
+        start, end = match.span('before' if match.group('before') is not None else 'after')
+        return match.group(0)[:start-match.start()] + amount + match.group(0)[end-match.start():]
+    body, count = pattern.subn(replace, original)
+    body = re.sub(r'\n{3,}', '\n\n', body.strip())
+    if count:
+        caption = body + '\n\nداشکاندن؛ وێنەکە نرخی پێش داشکاندن پیشان دەدات.'
+    else:
+        delivery = 'گەیاندن لەخۆدەگرێت.' if price.get('delivery_included') else 'نرخی گەیاندن بە جیا دیاری دەکرێت.'
+        caption = body + '\n\nداشکاندن: ' + amount + ' دینار — ' + delivery + '\nنرخی ناو وێنەکە پێش داشکاندنە.'
+    verify_reply_price(caption, price)
+    return caption
 
 
 def desired(obs, workflow, now):
@@ -93,19 +115,47 @@ def locate(state, intent_id, receipt, now):
 def reserve(state, package, now):
     with locked(state):
         row = next(r for r in read_ledger(state)['intents'] if r['id'] == package['intent_id'])
-        if (package.get('operation') != 'edit_existing' or row['status'] != 'published'
+        copy_only = package.get('operation') == 'restore_original_copy'
+        if (package.get('operation') not in {'edit_existing', 'restore_original_copy'} or row['status'] != 'published'
+                or copy_only and row.get('format', 'feed') != 'feed'
                 or not native_url(row.get('native_url'), row['network'], row.get('format'))
                 or not same_url(package.get('native_url'), row['native_url'])):
             raise ValueError('Edit only this exact verified published native item; never create or repost')
         evidence(state, package.get('prior_evidence_path'), package.get('prior_evidence_sha256'))
         obs = load(state/'products.json')['products'][row['product_id']]['source_observation']
-        target = desired(obs, load(state/'workflow.json'), now)
-        if reason := discount_blocker(row, target):
+        workflow = load(state/'workflow.json')
+        data = load(state/'price-revisions.json', {'revisions': []})
+        if copy_only:
+            evidence(state, package.get('copy_review_path'), package.get('copy_review_sha256'))
+            review = load(Path(package['copy_review_path']))
+            current = row.get('current_advertised_offer', {})
+            previous = next((r for r in data['revisions'] if r['id'] == current.get('revision_id')), None)
+            source = obs.get('selected_source_price', {})
+            if (not isinstance(review, dict) or review.get('approved') is not True or review.get('intent_id') != row['id']
+                    or review.get('previous_revision_id') != current.get('revision_id') or current.get('mode') != 'manual_quote'
+                    or not previous or previous['intent_id'] != row['id'] or previous['status'] != 'edited'
+                    or previous.get('mode') != 'manual_quote' or previous.get('batch_only') is not False
+                    or review.get('original_caption') != row['caption'] or review.get('sale_price') != row['sale_price']
+                    or not obs.get('sku') or review.get('source_sku') != obs['sku'] or row.get('sku') != obs['sku']
+                    or review.get('source_url') != obs.get('url') or supplier_hold(obs, workflow)
+                    or obs.get('holds') or obs.get('availability') != 'in_stock' or obs.get('condition') != 'new'
+                    or not recent(obs.get('observed_at'), now, 15) or source.get('currency') != row['sale_price']['currency']
+                    or not money(workflow['pricing']['individual_sale_minimum']) <= money(source.get('amount')) <= money(row['sale_price']['amount'])):
+                raise ValueError('Restore only owner-approved original non-batch feed copy at its unchanged price with fresh exact stock evidence')
+            target = {'mode': 'priced', 'sale_price': row['sale_price'], 'copy_only': True, 'profit_verified': False}
+        else:
+            target = desired(obs, workflow, now)
+        if not copy_only and (reason := discount_blocker(row, target)):
             raise ValueError(reason)
         caption = package.get('caption')
         if not isinstance(caption, str) or not 20 <= len(caption) <= 2200:
             raise ValueError('Supply the reviewed complete corrected caption')
-        if target['mode'] == 'priced':
+        if copy_only:
+            if (package.get('discount_claim') is not False or package.get('image_status') != 'unchanged'
+                    or [s for s in caption.splitlines() if s.strip()] != [s for s in row['caption'].splitlines() if s.strip()]):
+                raise ValueError('Original-copy restoration cannot change any nonempty line, price, image or claim a discount')
+            verify_reply_price(caption, row['sale_price'])
+        elif target['mode'] == 'priced':
             verify_reply_price(caption, target['sale_price'])
             if package.get('discount_claim') is True and money(target['sale_price']['amount']) >= money(row['sale_price']['amount']):
                 raise ValueError('A discount must be a real reduction from the previous advertised price')
@@ -124,7 +174,6 @@ def reserve(state, package, now):
                 raise ValueError('Review the corrected artwork before editing')
             if target['mode'] == 'priced' and review.get('render_receipt', {}).get('price') != target['sale_price']:
                 raise ValueError('Corrected image must display the newly verified price')
-        data = load(state/'price-revisions.json', {'revisions': []})
         key = revision_key(row['id'], target)
         if retry := package.get('retry_failed_draft_id'):
             previous = next((r for r in data['revisions'] if r['id'] == retry), None)
@@ -185,7 +234,9 @@ def result(state, revision_id, receipt, now):
                             or review.get('revision_id') != row['id'] or review.get('reserved_caption') != row['caption']
                             or review.get('observed_caption') != receipt['caption']):
                         raise ValueError('Only reviewed Meta empty-paragraph collapse can reconcile a different feed readback')
-                if receipt.get('image_status') not in {'corrected', 'unchanged_with_explicit_notice'}:
+                image_states = ({'unchanged'} if row.get('operation') == 'restore_original_copy' and row.get('copy_only') is True
+                                else {'corrected', 'unchanged_with_explicit_notice'})
+                if receipt.get('image_status') not in image_states:
                     raise ValueError('Read back the actual image state')
             if (receipt['status'] == 'edited' and original.get('format') == 'marketplace'
                     and row['mode'] == 'manual_quote' and receipt.get('native_offer_status') != 'individual_offer_disabled'):
