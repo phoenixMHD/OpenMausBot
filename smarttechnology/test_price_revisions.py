@@ -70,3 +70,36 @@ class EditTests(unittest.TestCase):
   rows=json.loads((self.state/'price-revisions.json').read_text())['revisions']
   self.assertEqual([r['status'] for r in rows],['edited','uncertain'])
   self.assertEqual(len(json.loads((self.state/'daily-ledger.json').read_text())['intents']),1)
+
+ def failed_draft(self):
+  self.intent.update(format='feed',native_url='https://www.facebook.com/SmartTechnology217/posts/pfbidOriginal/')
+  self.save();package=self.package();first=edits.reserve(self.state,package,NOW)
+  p=self.state/'not-saved.json';p.write_text('Exact caption failed validation before Save; original post unchanged')
+  edits.result(self.state,first['id'],{'status':'failed','verified':True,'native_url':self.intent['native_url'],
+   'evidence_path':str(p),'evidence_sha256':hashlib.sha256(p.read_bytes()).hexdigest()},NOW)
+  attestation=self.state/'draft-retry.json';attestation.write_text(json.dumps({'revision_id':first['id'],
+   'native_url':self.intent['native_url'],'approved':True,'stage':'draft_validation',
+   'save_attempted':False,'original_caption_unchanged':True}))
+  return first,package|{'caption':package['caption']+'\n\n','retry_failed_draft_id':first['id'],
+   'retry_evidence_path':str(attestation),'retry_evidence_sha256':hashlib.sha256(attestation.read_bytes()).hexdigest()}
+
+ def test_one_reviewed_unsaved_draft_retry_preserves_failed_history_and_exact_price(self):
+  first,package=self.failed_draft();second=edits.reserve(self.state,package,NOW)
+  self.assertNotEqual(first['key'],second['key']);self.assertEqual(second['status'],'uncertain')
+  self.assertRaises(ValueError,edits.reserve,self.state,package,NOW)
+  rows=json.loads((self.state/'price-revisions.json').read_text())['revisions']
+  self.assertEqual([r['status'] for r in rows],['failed','uncertain'])
+  self.assertEqual(len(json.loads((self.state/'daily-ledger.json').read_text())['intents']),1)
+
+ def test_draft_retry_refuses_uncertain_sends_modified_copy_and_unverified_no_save_claim(self):
+  first,package=self.failed_draft()
+  self.assertRaises(ValueError,edits.reserve,self.state,package|{'caption':'A different commercial claim and another price'},NOW)
+  path=Path(package['retry_evidence_path']);attestation=json.loads(path.read_text())
+  for field,value in [('save_attempted',True),('approved',False),('stage','save'),('original_caption_unchanged',False),('revision_id','other')]:
+   path.write_text(json.dumps(attestation|{field:value}));changed=package|{'retry_evidence_sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
+   self.assertRaises(ValueError,edits.reserve,self.state,changed,NOW)
+  path.write_text(json.dumps(attestation));package['retry_evidence_sha256']=hashlib.sha256(path.read_bytes()).hexdigest()
+  data=json.loads((self.state/'price-revisions.json').read_text());data['revisions'][0]['status']='uncertain';(self.state/'price-revisions.json').write_text(json.dumps(data))
+  self.assertRaises(ValueError,edits.reserve,self.state,package,NOW)
+  data['revisions'][0]['status']='failed';data['revisions'][0]['history'][-1]['receipt']['save_attempted']=True
+  (self.state/'price-revisions.json').write_text(json.dumps(data));self.assertRaises(ValueError,edits.reserve,self.state,package,NOW)

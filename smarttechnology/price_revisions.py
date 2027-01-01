@@ -126,6 +126,23 @@ def reserve(state, package, now):
                 raise ValueError('Corrected image must display the newly verified price')
         data = load(state/'price-revisions.json', {'revisions': []})
         key = revision_key(row['id'], target)
+        if retry := package.get('retry_failed_draft_id'):
+            previous = next((r for r in data['revisions'] if r['id'] == retry), None)
+            evidence(state, package.get('retry_evidence_path'), package.get('retry_evidence_sha256'))
+            review = load(Path(package['retry_evidence_path']))
+            if (row.get('format', 'feed') != 'feed' or package.get('supersedes_revision_id')
+                    or not previous or previous['intent_id'] != row['id'] or previous['status'] != 'failed'
+                    or previous['key'] != key or previous.get('retry_failed_draft_id')
+                    or any(h.get('receipt', {}).get('save_attempted') is True for h in previous.get('history', []))
+                    or any(r.get('retry_failed_draft_id') == retry for r in data['revisions'])
+                    or not isinstance(review, dict) or review.get('approved') is not True
+                    or review.get('revision_id') != retry or review.get('stage') != 'draft_validation'
+                    or review.get('save_attempted') is not False or review.get('original_caption_unchanged') is not True
+                    or not same_url(review.get('native_url'), row['native_url'])
+                    or [s for s in caption.splitlines() if s.strip()]
+                       != [s for s in previous['caption'].splitlines() if s.strip()]):
+                raise ValueError('Retry once only after a reviewed unsaved feed draft failure; preserve its exact content and price')
+            key = revision_key(row['id'], {**target, 'retry_failed_draft_id': retry, 'caption': caption})
         if supersedes := package.get('supersedes_revision_id'):
             previous = next((r for r in data['revisions'] if r['id'] == supersedes), None)
             if (row.get('format', 'feed') != 'feed' or not target.get('batch_only')
