@@ -54,3 +54,24 @@ class PricingTests(unittest.TestCase):
   self.assertEqual((self.root/'workflow.json').read_bytes(),before);saved=json.loads(before)
   self.assertFalse(saved['daily']['enabled']);self.assertEqual(saved['new_products_per_day'],20);self.assertEqual(saved['inbox'],workflow['inbox'])
   self.assertEqual((self.root/'daily-ledger.json').read_text(),'protected history');self.assertNotIn('automation_rules',saved['pricing'])
+
+ def approve_reference(self):
+  self.obs.update(sku='exact-sku',condition='new',availability='in_stock',holds=[],observed_at=NOW.isoformat())
+  self.obs['selected_source_price']['amount']='1300000'
+  self.policy['reference_evidence']={self.obs['url']:{'owner_approved':True,'basis':'supplier_reference_plus_configured_addition',
+   'identity':pricing.identity(self.obs),'source_price':copy.deepcopy(self.obs['selected_source_price']),
+   'observed_at':NOW.isoformat(),'source_evidence':self.proof('source-reference'),'owner_evidence':self.proof('owner-reference')}}
+ def test_owner_reference_uses_existing_fixed_addition_without_claiming_private_profit(self):
+  self.approve_reference()
+  x=self.offer();self.assertEqual(x['sale_price']['amount'],'1460000');self.assertIsNone(x['negotiation'])
+  self.assertFalse(x['profit_verified']);self.assertEqual(x['pricing_basis'],'owner_supplier_reference')
+ def test_reference_cannot_bypass_approval_stock_freshness_or_exact_source_proof(self):
+  self.approve_reference();original=copy.deepcopy(self.policy);obs=copy.deepcopy(self.obs)
+  for change in [{'owner_approved':False},{'observed_at':'2020-01-01T00:00:00+00:00'},{'basis':'invented'}]:
+   self.policy=copy.deepcopy(original);self.policy['reference_evidence'][self.obs['url']].update(change)
+   self.assertRaises(ValueError,self.offer)
+  self.policy=original
+  for change in [{'availability':'out_of_stock'},{'holds':['ambiguous_variant']},{'sku':'other'},{'observed_at':'2020-01-01T00:00:00+00:00'}]:
+   self.obs={**obs,**change};self.assertRaises(ValueError,self.offer)
+  self.obs=obs;Path(self.policy['reference_evidence'][self.obs['url']]['source_evidence']['path']).write_text('changed')
+  self.assertRaises(ValueError,self.offer)

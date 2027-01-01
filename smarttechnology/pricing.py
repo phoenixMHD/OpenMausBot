@@ -42,6 +42,30 @@ def offer(obs, policy, now=None):
                  and (not r.get('max_cost') or cost < money(r['max_cost']))), None)
     if not tier:
         raise ValueError('No approved profit tier')
+    reference = policy.get('reference_evidence', {}).get(obs.get('url'))
+    if reference is not None:
+        if (reference.get('owner_approved') is not True
+                or reference.get('basis') != 'supplier_reference_plus_configured_addition'
+                or reference.get('identity') != identity(obs) or reference.get('source_price') != source
+                or not obs.get('sku') or obs.get('condition') != 'new'
+                or obs.get('availability') != 'in_stock' or obs.get('holds')):
+            raise ValueError('Owner approval and an exact available supplier reference are required')
+        for stamp in [reference.get('observed_at'), obs.get('observed_at')]:
+            try:
+                age = (now - datetime.fromisoformat(stamp.replace('Z', '+00:00'))).total_seconds()
+            except (AttributeError, TypeError, ValueError) as error:
+                raise ValueError('Dated supplier reference evidence is required') from error
+            if not 0 <= age <= policy['evidence_max_age_hours'] * 3600:
+                raise ValueError('Supplier reference expired; refresh the exact product')
+        proof(reference.get('source_evidence', {}))
+        proof(reference.get('owner_evidence', {}))
+        step = money(policy['rounding_iqd'])
+        if step <= 0:
+            raise ValueError('Positive IQD rounding is required')
+        total = ((cost + money(tier['advertised_profit'])) / step).to_integral_value(rounding=ROUND_CEILING) * step
+        return {'sale_price': {'amount': str(total), 'currency': 'IQD', 'delivery_included': False},
+                'negotiation': None, 'pricing_basis': 'owner_supplier_reference', 'profit_verified': False,
+                'evidence_observed_at': reference['observed_at']}
     evidence = policy.get('evidence', {}).get(obs.get('url'), {})
     if (evidence.get('identity') != identity(obs) or evidence.get('source_price') != source
             or evidence.get('costs_confirmed') is not True):
@@ -103,7 +127,7 @@ def negotiated(quoted, amount, reason):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['record', 'inspect'])
+    parser.add_argument('action', choices=['record', 'record-reference', 'inspect'])
     parser.add_argument('--state', required=True, type=Path)
     parser.add_argument('--product', required=True)
     parser.add_argument('--input', type=Path)
@@ -114,20 +138,23 @@ if __name__ == '__main__':
     with locked(state):
         workflow = load(state/'workflow.json')
         obs = load(state/'products.json')['products'][args.product]['source_observation']
-        if args.action == 'record':
+        if args.action in ('record', 'record-reference'):
             if not args.input or args.input.stat().st_size > 65536:
                 raise ValueError('Supply bounded commercial evidence JSON')
             evidence = load(args.input)
             defaults = workflow['pricing'].get('default_costs', {})
-            if ('additional_costs_iqd' not in evidence and defaults.get('owner_confirmed') is True
+            if (args.action == 'record' and 'additional_costs_iqd' not in evidence and defaults.get('owner_confirmed') is True
                     and evidence.get('fulfilment') == 'direct_supplier'):
                 evidence.update(additional_costs_iqd=defaults['additional_costs_iqd'], costs_confirmed=True,
                                 cost_evidence=defaults.get('evidence', {}))
-            for item in [evidence.get('cost_evidence', {}), *[r.get('evidence', {}) for r in evidence.get('comparisons', [])]]:
+            proofs = ([evidence.get('source_evidence', {}), evidence.get('owner_evidence', {})]
+                      if args.action == 'record-reference' else
+                      [evidence.get('cost_evidence', {}), *[r.get('evidence', {}) for r in evidence.get('comparisons', [])]])
+            for item in proofs:
                 if not Path(item.get('path', '')).resolve().is_relative_to(state):
                     raise ValueError('Keep commercial evidence inside this private working folder')
             policy = workflow['pricing']
-            policy.setdefault('evidence', {})[obs['url']] = evidence
+            policy.setdefault('reference_evidence' if args.action == 'record-reference' else 'evidence', {})[obs['url']] = evidence
             result = offer(obs, policy)
             prior = state/'source-checks'/'pricing-history'
             prior.mkdir(parents=True, exist_ok=True, mode=0o700)
