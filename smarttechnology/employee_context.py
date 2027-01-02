@@ -115,6 +115,8 @@ def employee_context(state, role, candidate_limit=12):
             from pricing import offer
             research = []
             for item in items:
+                if workflow['daily'].get('enabled') is True and (feed_used(item) or item['id'] in held):
+                    continue
                 obs = item.get('source_observation', {})
                 if obs.get('availability') != 'in_stock' or obs.get('condition') != 'new' or obs.get('holds'):
                     continue
@@ -123,7 +125,7 @@ def employee_context(state, role, candidate_limit=12):
                 except (ValueError, KeyError) as error:
                     research.append({'product_id':item['id'],'title':obs.get('title'),'source_url':obs.get('url'),'reason':str(error)})
             result['pricing_research_candidates'] = research[:4]
-            result['pricing_policy'] = {key:workflow['pricing'].get(key) for key in ['mode','individual_sale_minimum','batch_policy','tiers','default_costs']}
+            result['pricing_policy'] = {key:workflow['pricing'].get(key) for key in ['mode','individual_sale_minimum','batch_policy','tiers','default_costs','reference_authorization']}
     if role == 'publisher':
         result.pop('inbox')
     else:

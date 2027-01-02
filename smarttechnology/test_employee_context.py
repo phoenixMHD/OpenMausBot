@@ -101,6 +101,24 @@ class EmployeeContextTest(unittest.TestCase):
             self.assertEqual(context['discovery_needed_suppliers'],['ecity'])
             self.assertEqual(context['available_candidates_by_supplier'],{'jibalzone':15,'ecity':0})
 
+    def test_enabled_new_offer_research_is_not_starved_by_published_or_rejected_products(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state=Path(folder);(state/'source-checks').mkdir()
+            policy=json.loads(Path(__file__).with_name('pricing-policy.json').read_text())
+            policy['reference_authorization']={'owner_approved':True,'scope':'new_offers'}
+            workflow={'daily':{'script':'/repo/helper.py','enabled':True},'pricing':policy}
+            (state/'workflow.json').write_text(json.dumps(workflow))
+            ids=['used1','used2','used3','used4','rejected','new']
+            rows={id:{'id':id,'source_observation':{'url':'https://www.jibalzone.com/ku/product/'+id,'title':id,'sku':id,'availability':'in_stock','condition':'new','holds':[],'selected_source_price':{'amount':'200000','currency':'IQD'}}} for id in ids}
+            (state/'products.json').write_text(json.dumps({'products':rows}))
+            (state/'daily-ledger.json').write_text(json.dumps({'intents':[{'id':id,'product_id':id,'network':'facebook','status':'published'} for id in ids[:4]]}))
+            (state/'source-checks/prepared-feed-packages.json').write_text(json.dumps({'holds':[{'product_id':'rejected','reason':'visual review rejected'}]}))
+            context=employee_context(state,'manager')
+            self.assertEqual([r['product_id'] for r in context['pricing_research_candidates']],['new'])
+            self.assertEqual(context['pricing_policy']['reference_authorization'],policy['reference_authorization'])
+            workflow['daily']['enabled']=False;(state/'workflow.json').write_text(json.dumps(workflow))
+            self.assertEqual(employee_context(state,'manager')['pricing_research_candidates'][0]['product_id'],'used1')
+
     def test_missing_configuration_is_an_error_not_an_empty_success(self):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(FileNotFoundError):
