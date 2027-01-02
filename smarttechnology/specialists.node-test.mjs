@@ -133,6 +133,9 @@ test('manager delegates narrow jobs and validates evidence instead of doing thei
 
 test('native slots keep bounded sequential pairs, independent inbox and strict shared history',()=>{
   const prompt=nativeDailyPrompt('/state',{publisher:'publisher-id',customer_care:'care-id'});
+  assert.match(prompt,/When new publication is enabled, finish the configured new-product batch BEFORE historical corrections/);
+  assert.match(prompt,/reference_authorization/);
+  assert.match(prompt,/never invent supplier discounts or market clearance/);
   assert.match(prompt,/six distinct media failures/);assert.match(prompt,/at most two new eligible Marketplace submissions/);
   assert.match(prompt,/publisher-id/);assert.match(prompt,/care-id/);assert.match(prompt,/confirm Narin.*is idle/);assert.match(prompt,/up to TWO distinct unposted/);assert.match(prompt,/batch "\/state" 2/);assert.match(prompt,/once per batch/);assert.doesNotMatch(prompt,/existing ten-per-account/);
   assert.match(prompt,/20–30 minutes/);assert.match(prompt,/Narin.s separate inbox/);
